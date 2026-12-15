@@ -3412,7 +3412,7 @@ const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
               initial={{ scale: 0.95, opacity: 0, y: 16 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={{ scale: 0.95, opacity: 0, y: 12 }}
-              className="w-full max-w-xl rounded-3xl border border-slate-200 bg-white shadow-2xl flex flex-col max-h-[85vh] overflow-hidden text-slate-900"
+              className="dialog-panel w-full max-w-xl rounded-3xl border border-slate-200 bg-white shadow-2xl flex flex-col max-h-[85vh] overflow-hidden text-slate-900"
             >
               <div className="p-5 border-b border-slate-100 flex items-center justify-between shrink-0 bg-white">
                 <div className="flex items-center gap-3">

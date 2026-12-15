@@ -1,0 +1,16 @@
+{
+  "name": "project_traceability_system",
+  "version": "2.0.0",
+  "description": "UI source (React + Tailwind) compiled into the Rust/Tauri desktop app. Node is only needed to rebuild this bundle — the shipped .exe is pure Rust.",
+  "private": true,
+  "workspaces": [
+    "client"
+  ],
+  "scripts": {
+    "build": "npm run build -w client",
+    "dev": "npm run dev -w client"
+  },
+  "author": "Meet Mistry",
+  "license": "ISC",
+  "type": "commonjs"
+}

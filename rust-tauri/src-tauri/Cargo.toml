@@ -1,0 +1,15 @@
+[package]
+name = "project-traceability-suite"
+version = "2.0.0"
+edition = "2021"
+
+[dependencies]
+tauri = { version = "1", features = ["system-tray", "notification", "dialog-save", "fs-write-file"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Reads the previous version's SQLite file so records migrate automatically.
+rusqlite = { version = "0.31", features = ["bundled"] }
+
+[build-dependencies]
+tauri-build = "1"

@@ -1,338 +1,248 @@
 <div align="center">
 
-<img src="client/public/favicon.png" width="120" height="120" alt="Project Traceability Suite" />
+<img src="rust-tauri/src-tauri/icons/icon.png" width="120" height="120" alt="Project Traceability Suite" />
 
 # Project Traceability Suite
 
 ### Real-time production traceability for **Electronics & PCBA manufacturing**
 
 Track every **project / job** from order sheet to dispatch — across an 11-stage shop-floor
-pipeline — with a local-first SQLite engine, Excel import/export, and a native Windows shell.
+pipeline — with a local-first storage engine, Excel import/export, and a native Windows shell.
 
 <br />
 
-<a href="#-overview"><img src="https://img.shields.io/badge/Version-1.4.0-2563EB?style=for-the-badge" alt="Version"></a>
-<a href="#-tech-stack"><img src="https://img.shields.io/badge/Domain-Electronics_%26_PCBA_Manufacturing-0052CC?style=for-the-badge&logo=microchip&logoColor=white" alt="Electronics & PCBA"></a>
-<a href="#-tech-stack"><img src="https://img.shields.io/badge/Platform-Windows_10%2F11-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Windows"></a>
-<a href="#-tech-stack"><img src="https://img.shields.io/badge/Electron-41-47848F?style=for-the-badge&logo=electron&logoColor=white" alt="Electron"></a>
-<a href="#-tech-stack"><img src="https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React"></a>
-<a href="#-tech-stack"><img src="https://img.shields.io/badge/TypeScript-6.0-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript"></a>
-<a href="#-tech-stack"><img src="https://img.shields.io/badge/Vite-5-646CFF?style=for-the-badge&logo=vite&logoColor=white" alt="Vite"></a>
-<a href="#-tech-stack"><img src="https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white" alt="Tailwind CSS"></a>
-<a href="#-tech-stack"><img src="https://img.shields.io/badge/Express-5-339933?style=for-the-badge&logo=express&logoColor=white" alt="Express"></a>
-<a href="#-tech-stack"><img src="https://img.shields.io/badge/SQLite-3-003B57?style=for-the-badge&logo=sqlite&logoColor=white" alt="SQLite"></a>
-<a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-emerald?style=for-the-badge" alt="MIT License"></a>
-
-<br />
-
-[Overview](#-overview) · [Features](#-key-features) · [Shop-Floor Pipeline](#-shop-floor-pipeline) · [Architecture](#-architecture) · [Tech Stack](#-tech-stack) · [Getting Started](#-getting-started) · [REST API](#-rest-api) · [Data & Backups](#-data--backups) · [Packaging](#-build--package)
+<a href="#-what-changed"><img src="https://img.shields.io/badge/Version-2.0.0-2563EB?style=for-the-badge" alt="Version" /></a>
+<a href="#-tech-stack"><img src="https://img.shields.io/badge/Domain-Electronics_%26_PCBA_Manufacturing-0052CC?style=for-the-badge&logo=microchip&logoColor=white" alt="Domain" /></a>
+<a href="#-tech-stack"><img src="https://img.shields.io/badge/Platform-Windows_10%2F11-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Platform" /></a>
+<img src="https://img.shields.io/badge/Rust-2021-DEA584?style=for-the-badge&logo=rust&logoColor=black" alt="Rust" />
+<img src="https://img.shields.io/badge/Tauri-1.x-FFC131?style=for-the-badge&logo=tauri&logoColor=black" alt="Tauri" />
+<img src="https://img.shields.io/badge/License-MIT-emerald?style=for-the-badge" alt="License" />
 
 </div>
 
 ---
 
-## 📌 Overview
+## 🚀 What changed
 
-**Project Traceability Suite** is a high-performance **Windows desktop application** purpose-built for **Electronics & PCBA (Printed Circuit Board Assembly)** manufacturing floors.
+Version **2.0.0** is a full rewrite of the application shell and backend:
 
-Generic ERPs treat a job as a single status field. Real electronics manufacturing is a **multi-stage pipeline** — procurement, kitting, SMT, AOI, through-hole, QC, programming, testing, conformal coating, final goods and dispatch — where each station has its own start, due and completion dates, and where a single stalled stage silently delays the whole shipment.
+| | Before (v1.4) | Now (v2.0.0) |
+| :--- | :--- | :--- |
+| **Backend** | Node.js + Express 5 on `localhost:5000` | Rust binary — the shell *is* the app |
+| **Database** | SQLite (`better-sqlite3`, native module) | Append-only JSON documents, atomic writes, no native modules |
+| **Shell** | Electron 41 (Chromium ~180 MB) | Tauri 1.x + system WebView2 — **~10 MB install** |
+| **Runtime** | Node + npm + bundled Chromium | Nothing — one standalone `.exe` |
+| **Startup** | backend child process + Vite bundle | embedded assets, splash → main window |
+| **Packaging** | electron-builder NSIS | `cargo build --release` → `project-traceability-suite.exe` |
 
-The unit tracked is the **project / job** (a work order or manufacturing batch), not an individual board — so the dashboard reflects how the floor actually schedules, monitors and ships work.
+The **user interface is unchanged** — same screens, same fonts (Montserrat), same dark
+chrome, same filters, same grid, same dialogs. The React/Tailwind client is compiled once
+into static assets and embedded in the Rust binary, so nothing needs a browser or a server.
 
-This suite was engineered around that reality:
+### Why it matters on a shop floor
 
-- **Project / job-centric.** One row per job, carrying its full 11-stage lifecycle, quantities and customer in a single record.
-- **Local-first.** A bundled Express + SQLite engine runs on the machine. No cloud, no internet dependency, no latency on the shop floor.
-- **Stage-aware.** Every project carries a full 11-stage timeline; the dashboard derives live status (Active / Completed / Overdue) from real stage dates.
-- **Excel-native.** Floor teams keep working in Excel — import and export work orders and daily logs without changing their habits.
-- **Desktop-native.** Frameless window, branded splash screen, system tray with live counters, native toast notifications and daily automated backups.
-
----
-
-## ✨ Key Features
-
-### 🏭 Production Traceability
-- **11-stage shop-floor pipeline** per project — procurement to dispatch, each with Status, Start, Due and Done tracking.
-- **Dispatch quantity control** — track shipped vs. remaining quantities for each job explicitly.
-- **Dynamic custom columns** — extend the grid with plant-specific fields without a schema migration.
-
-### 📊 Live Analytics & Monitoring
-- **Stage aging analysis** — days spent in each stage, flagging bottlenecks and overdue stages.
-- **Live statistics dashboard** — active, completed and overdue counts, plus upcoming/past-due alerts.
-- **Per-project analytics modal** — a full timeline breakdown of where a job's time actually went.
-
-### 🗂️ Business Data
-- **Customer database** — full contact records (multi-contact name, phone, email, designation), searchable and paginated.
-- **To-Do engine** — dated tasks with a red alert counter, in-app reminders and native notifications.
-- **Due-date alert system** — surfaces at-risk projects with configurable snooze windows.
-
-### 📁 Excel Synchronization
-- **High-throughput import** — parse and map production Excel workbooks into the database (ExcelJS streaming under the hood).
-- **Rich export** — generate styled, print-ready work orders and status sheets.
-- **Automated daily backup** — a nightly job writes the entire database to a formatted Excel backup file.
-
-### 🖥️ Desktop Experience
-- **Frameless native shell** with a branded splash screen.
-- **System tray** with live pending / completed / overdue counters at a glance.
-- **Native toast notifications** for due alerts and reminders.
-- **Session-scoped zoom** — temporary zoom that doesn't clobber your saved default.
-- **Single-instance lock** — reopening focuses the existing window instead of spawning a duplicate.
+- **Single file to deploy.** One `.exe`. No installer-time downloads, no `node_modules`,
+  no runtime to patch.
+- **No localhost server.** Data no longer travels over an HTTP loopback hop; the UI calls
+  Rust commands directly through Tauri's IPC bridge.
+- **Memory-safe storage.** Rust's type system plus atomic (write-then-rename) file writes
+  mean a crash mid-save cannot corrupt a record — and SQLite's native build, the single
+  hardest thing to ship in the old stack, is gone entirely.
+- **Cleaner proof.** Tests cover the storage engine: record round-trips, dispatch quantity
+  arithmetic, numeric sorting, Excel import mapping, config validation, and the upgrade
+  migration.
 
 ---
 
-## 🔄 Shop-Floor Pipeline
+## ✨ Key features
 
-Every **project / job** flows through the same eleven stages, in order. Each stage records **Status**, **Start date**, **Due date** and **Done date**; **Dispatch** additionally records **Shipped Qty** and **Remaining Qty**.
+### Production traceability
+- **11-stage shop-floor pipeline** per project — procurement to dispatch, each with
+  Status, Start, Due and Done tracking. (`FG` is now spelled **Finished Goods**.)
+- **Dispatch quantity control** — shipped vs remaining quantity derived automatically
+  on every save, never stored stale.
+- **Dynamic custom columns** — extend the grid with plant-specific fields with no schema
+  migration; unmapped Excel columns become columns on import.
+
+### Live analytics & monitoring
+- **Stage aging analysis** — days spent in each stage, flagging bottlenecks.
+- **Live statistics** — active, completed and overdue counts plus due-date alerts.
+- **Per-project analytics modal** — a full timeline breakdown of where a job's time went.
+
+### Business data
+- **Customer database** — multi-contact records, searchable.
+- **To-Do engine** — dated tasks with a due-date counter, in-app reminders and native
+  Windows toast notifications.
+- **Due-date alert system** — surfaces at-risk projects with snooze windows.
+
+### Excel synchronisation
+- **High-throughput import** — parse and map production workbooks into the store.
+- **Rich export** — styled, print-ready work orders and status sheets, saved via the
+  native save dialog.
+- **Automatic upgrade migration** — installing v2 over v1.4 copies your existing records
+  across, ids included, one time, without overwriting anything.
+
+### Desktop experience
+- Frameless native shell with the original branded splash screen.
+- System tray with live pending / completed / overdue counters.
+- Native toast notifications for due alerts and reminders.
+- Session-scoped zoom, single-instance lock, close-to-tray.
+- **Settings → Database**: connect PostgreSQL, Supabase or Firebase from the UI and test the
+  connection before activating.
+
+---
+
+## 🏭 Shop-floor pipeline
+
+Every project flows through the same eleven stages. Each stage records **Status**,
+**Start date**, **Due date** and **Done date**; **Dispatch** additionally records
+**Shipped Qty** and **Remaining Qty**.
 
 ```mermaid
 flowchart LR
-    S1["1 · Procurement<br/>Order Sheet"] --> S2["2 · Kitting"] --> S3["3 · SMT"] --> S4["4 · AOI"]
-    S4 --> S5["5 · TH"] --> S6["6 · QC"] --> S7["7 · Programming"] --> S8["8 · Testing"]
-    S8 --> S9["9 · Coating"] --> S10["10 · FG"] --> S11["11 · Dispatch<br/>+ Shipped / Remaining Qty"]
-
-    classDef stage fill:#e0f2fe,stroke:#0284c7,stroke-width:1.5px,color:#0c4a6e;
-    classDef last fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d;
-    class S1,S2,S3,S4,S5,S6,S7,S8,S9,S10 stage;
-    class S11 last;
+  S1["1 · Procurement"] --> S2["2 · Kitting"] --> S3["3 · SMT"] --> S4["4 · AOI"]
+  S4 --> S5["5 · TH"] --> S6["6 · QC"] --> S7["7 · Programming"] --> S8["8 · Testing"]
+  S8 --> S9["9 · Coating"] --> S10["10 · Finished Goods"] --> S11["11 · Dispatch<br/>+ Shipped / Remaining Qty"]
 ```
 
-> Status is **derived automatically** from stage dates — never stored stale. A job that passes its dispatch due date before completion is flagged **Overdue** in real time.
+Status is **derived automatically** — a job that passes its dispatch due date before
+completion is flagged **Overdue** in real time.
 
 ---
 
-## 🛠️ Architecture
-
-A three-tier local stack: a native desktop shell, a React renderer, and a bundled REST + SQLite engine — communicating over localhost.
+## 🧱 Architecture
 
 ```mermaid
 flowchart TB
-    subgraph Shell["🖥️ Desktop Shell — Electron Main"]
-        direction LR
-        W["Frameless window<br/>+ splash"]
-        Tray["System tray<br/>live counters"]
-        Lock["Single-instance lock"]
-        Alerts["Alert scheduler<br/>+ native toasts"]
-    end
+  subgraph Shell["Desktop shell — Rust / Tauri"]
+    Win["Frameless window<br/>splash · maximize · close-to-tray"]
+    Tray["System tray<br/>live counters"]
+    Note["Native toast notifications"]
+    Lock["Single-instance lock"]
+    Mig["Upgrade migration<br/>SQLite → JSON"]
+  end
 
-    subgraph Render["⚛️ Renderer — React 19 + TypeScript"]
-        direction LR
-        Grid["Traceability grid"]
-        Analytics["Analytics"]
-        Customers["Customers"]
-        Todo["To-Do"]
-    end
+  subgraph UI["Renderer — static bundle embedded in the exe"]
+    Grid["Traceability grid"]
+    An["Analytics"]
+    Cust["Customers"]
+    Todo["To-Dos"]
+    DBp["Settings → Database"]
+  end
 
-    subgraph API["🔌 Backend — Node.js + Express 5"]
-        direction LR
-        Rest["REST API<br/>:5000"]
-        Excel["ExcelJS<br/>import / export"]
-        Cron["node-cron<br/>daily backup"]
-    end
+  subgraph Core["Storage — Rust"]
+    Trait["Storage trait"]
+    Json["JsonFileStorage<br/>(default, offline)"]
+    Ext["External connectors<br/>Postgres · Supabase · Firebase"]
+    Cfg["db_config.json"]
+  end
 
-    DB[("🗄️ SQLite 3<br/>better-sqlite3")]
-
-    Shell -->|"preload IPC · contextBridge"| Render
-    Render -->|"axios HTTP · localhost:5000"| Rest
-    Rest --> DB
-    Excel --> DB
-    Cron --> DB
-
-    classDef shell fill:#ede9fe,stroke:#7c3aed,stroke-width:1.5px,color:#4c1d95;
-    classDef ui fill:#e0f2fe,stroke:#0284c7,stroke-width:1.5px,color:#0c4a6e;
-    classDef svc fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d;
-    classDef store fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f;
-    class W,Tray,Lock,Alerts shell;
-    class Grid,Analytics,Customers,Todo ui;
-    class Rest,Excel,Cron svc;
-    class DB store;
+  UI -- "Tauri IPC (invoke)" --> Shell
+  Shell --> Core
+  DBp --> Cfg
 ```
 
-The Electron main process **spawns the backend as a child process** and passes it a persistent `--base-dir`, so the database and backups always live in the writable app-data directory rather than inside the read-only bundle.
+Everything the old app did over `localhost:5000/api` is now a typed Rust command called
+through `invoke` — see `rust-tauri/ui-src/client/src/api.ts` for the exact mapping.
 
 ---
 
-## 🧰 Tech Stack
+## 🧰 Tech stack
 
 | Layer | Technologies |
 | :--- | :--- |
-| **Desktop Shell** | Electron 41, preload `contextBridge`, system tray, Windows toasts, `electron-builder` (NSIS) |
-| **Frontend** | React 19, TypeScript 6, Vite 5, Tailwind CSS v4, TanStack Table v8, Framer Motion, Lucide Icons |
-| **Backend** | Node.js, Express 5, `better-sqlite3` 12, ExcelJS, node-cron, xlsx |
-| **Storage** | SQLite 3 — persisted locally, left untouched on uninstall |
-| **Packaging** | electron-builder → standalone Windows NSIS installer |
+| **Desktop shell** | Rust, Tauri 1.x (system tray, notifications, save dialog), a direct Win32 call marks the data folder hidden |
+| **Renderer** | React 19 + TypeScript + Tailwind v4, Vite — compiled once into static assets |
+| **Storage** | Rust `serde` + atomic JSON documents; `rusqlite` reads the old SQLite file during migration |
+| **Testing** | `cargo test` — storage engine and migration suite |
 
 ---
 
-## 📁 Repository Structure
+## 📁 Repository structure
 
-```plaintext
-Project_Traceability_Suite/
-├── backend/                     # Express REST API & SQLite engine
-│   ├── package.json
-│   └── server.js                # Routes, schema, stage structure, daily backup
-├── client/                      # React 19 + Vite frontend
-│   ├── public/                  # Favicon & static icons
-│   ├── src/
-│   │   ├── App.tsx              # Main traceability grid, state & alert engine
-│   │   ├── components/          # Analytics, Customer, ChangeLog, Dropdown modals
-│   │   ├── config/changelog.ts  # In-app release history
-│   │   └── assets/              # Fonts, images, brand assets
-│   ├── index.html
-│   └── vite.config.ts
-├── electron/                    # Desktop shell & packaging
-│   ├── main.js                  # Window, tray, splash, backend spawn, IPC
-│   ├── preload.js               # Secure renderer bridge
-│   ├── splash.html              # Branded splash screen
-│   ├── server/                  # Server copy bundled into the installer
-│   ├── icon.ico / icon.png      # Application icons
-│   └── package.json             # electron-builder configuration
-├── package.json                 # Root workspace orchestration scripts
-└── README.md
+```
+rust-tauri/
+├── ui-src/                     # UI source (React + Tailwind) — build input only
+│   ├── client/src/
+│   │   ├── api.ts              # axios → Tauri invoke route table
+│   │   ├── desktop.ts          # electronAPI surface → Tauri
+│   │   ├── invoke.ts           # thin invoke wrapper
+│   │   └── components/
+│   │       └── DatabaseSettings.tsx
+│   ├── build-ui.ps1            # one command to rebuild the embedded bundle
+│   └── README.md
+└── src-tauri/
+    ├── src/
+    │   ├── main.rs             # shell: window, splash, tray, notifications, commands
+    │   ├── models.rs           # data shapes + the 11-stage structure
+    │   ├── database.rs         # storage trait, JSON backend, config validation
+    │   └── migrate.rs          # one-time SQLite → JSON upgrade path
+    ├── ui/                     # built UI bundle (embedded at compile time)
+    ├── icons/                  # app + installer icons
+    ├── tauri.conf.json         # window, bundle, allowlist
+    └── build.rs
 ```
 
 ---
 
-## 🚀 Getting Started
+## 🚀 Getting started
 
-### Prerequisites
+### Build the desktop app
 
-| Requirement | Version |
+```powershell
+cd rust-tauri
+cargo build --release
+# → rust-tauri\target\release\project-traceability-suite.exe
+```
+
+Run it: `.\target\release\project-traceability-suite.exe` (no installer, no companion files).
+
+### Rebuild the UI after an interface change
+
+```powershell
+cd rust-tauri\ui-src
+./build-ui.ps1
+```
+
+### Run the test suite
+
+```powershell
+cd rust-tauri
+cargo test --release
+```
+
+---
+
+## 💾 Data & storage
+
+Records live in `%APPDATA%\Project Traceability Suite\`:
+
+| File | Contents |
 | :--- | :--- |
-| **Node.js** | `20.x` or higher (built & tested on `24.x`) |
-| **npm** | `9.x` or higher |
-| **OS** | Windows 10 / 11 (desktop shell & installer packaging) |
+| `projects.json` | every project with its full 11-stage timeline |
+| `customers.json` | customer and contact records |
+| `todos.json` | to-do items |
+| `dynamic_columns.json` | plant-specific columns added by imports |
+| `db_config.json` | which storage backend is active |
+| `migrated-from-sqlite.json` | marker written after the upgrade migration |
 
-> Native SQLite bindings are built via `node-gyp`. On Windows install the **"Desktop development with C++"** workload if a from-source build is ever required — most machines pull a prebuilt binary automatically.
+The folder is marked **hidden + system** so disk cleaners and bulk-delete tools leave it
+alone, and each write is atomic (write to a temporary file, then rename), so a power cut
+mid-save can never leave a half-written record.
 
-### 1. Clone
+> Upgrading from v1.4? The app copies `…\Project Traceability Suite\data\database.sqlite`
+> into these JSON files on first launch — ids included, nothing overwritten, and it only
+> runs once.
 
-```bash
-git clone https://github.com/MZarc/Project_Traceability_Suite.git
-cd Project_Traceability_Suite
-```
+### External databases
 
-### 2. Install all workspaces
-
-```bash
-npm run install:all
-```
-
-### 3. (If needed) rebuild the SQLite binding
-
-```bash
-npm run rebuild
-```
-
-### 4. Launch in development
-
-```bash
-npm run dev
-```
-
-This starts **all three** processes concurrently — the Vite dev server, the Express API on port `5000`, and the Electron desktop shell.
+Settings → Database can add a PostgreSQL, Supabase or Firebase configuration and verify the
+server is reachable. Only backends whose driver is compiled into the binary can be made
+active, so the app can never lose access to its records — **Local JSON** is the default and
+always available.
 
 ---
 
-## 📜 Workspace Commands
+## 📜 Credits
 
-| Command | Description |
-| :--- | :--- |
-| `npm run dev` | Run client (Vite), backend (Express) and Electron concurrently |
-| `npm run build` | Production build of the React client |
-| `npm run package` | Build client, sync assets, and produce the Windows installer |
-| `npm run install:all` | Install dependencies across root, client, backend and electron |
-| `npm run rebuild` | Rebuild the `better-sqlite3` native binary for the local environment |
-
----
-
-## 🔌 REST API
-
-The backend exposes a local REST API on **`http://localhost:5000`**.
-
-| Method | Endpoint | Purpose |
-| :--- | :--- | :--- |
-| `GET` | `/api/projects` | List all traceability projects |
-| `POST` | `/api/projects` | Create a project |
-| `PUT` | `/api/projects/:id` | Update a project |
-| `DELETE` | `/api/projects/:id` | Delete a project |
-| `DELETE` | `/api/projects-clear` | Clear **all** projects |
-| `GET` | `/api/customers` | List customers |
-| `POST` | `/api/customers` | Create a customer |
-| `PUT` | `/api/customers/:id` | Update a customer |
-| `DELETE` | `/api/customers/:id` | Delete a customer |
-| `GET` | `/api/todos` | List to-do items |
-| `POST` | `/api/todos` | Create a to-do |
-| `PUT` | `/api/todos/:id` | Update a to-do |
-| `DELETE` | `/api/todos/:id` | Delete a to-do |
-| `GET` | `/api/columns` | List dynamic grid columns |
-| `POST` | `/api/columns` | Add a dynamic grid column |
-| `POST` | `/api/import-excel` | Bulk-import a production Excel workbook |
-
----
-
-## 💾 Data & Backups
-
-- **Storage engine:** SQLite 3 via `better-sqlite3` (synchronous, transactional, fast).
-- **Location:** the backend accepts a `--base-dir` argument; packaged builds point it at the app's user-data directory so a read-only install still has a writable database.
-- **Automated backup:** a `node-cron` job runs **every day at midnight** (`0 0 * * *`) and writes the full dataset to a styled Excel workbook inside `backups/`.
-- **Uninstall-safe:** `deleteAppDataOnUninstall` is disabled — your data survives reinstalls.
-
----
-
-## 📦 Build & Package
-
-Produce a distributable Windows installer:
-
-```bash
-npm run package
-```
-
-This will:
-
-1. Build the React client (`tsc && vite build`)
-2. Copy the web build into `electron/dist/`
-3. Sync `backend/server.js` into `electron/server/`
-4. Rebuild native modules for Electron's ABI and run `electron-builder`
-
-Output:
-
-```text
-dist-exe/v1.4.0/Project Traceability Suite-Setup.exe
-```
-
-An NSIS installer (per-user, changeable install directory) with a patched application icon. Blueprints for macOS/Linux targets can be added in `electron/package.json`.
-
----
-
-## 🗺️ Roadmap
-
-- [ ] In-app screenshot gallery & onboarding tour
-- [ ] Role-based access (operator / supervisor / admin)
-- [ ] Scheduled email + Excel report delivery
-- [ ] Multi-line / multi-plant database partitioning
-- [ ] Code-splitting to shrink the initial renderer bundle
-
----
-
-## 🤝 Contributing
-
-Contributions, issues and feature requests are welcome — open an [issue](https://github.com/MZarc/Project_Traceability_Suite/issues) or submit a pull request.
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'feat: add amazing feature'`)
-4. Push the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
-Built and maintained by **[@MZarc](https://github.com/MZarc)**.
-
----
-
-## 📄 License
-
-Distributed under the **MIT License**. See [`LICENSE`](LICENSE) for details.
-
-<div align="center">
-<br />
-<sub>Engineered for the shop floor · Electronics & PCBA Manufacturing · v1.4.0</sub>
-</div>
+Designed and engineered by **Meet Mistry**. Ported to Rust + Tauri in v2.0.0.

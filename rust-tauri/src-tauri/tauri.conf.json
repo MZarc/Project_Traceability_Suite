@@ -1,0 +1,60 @@
+{
+  "build": {
+    "distDir": "ui",
+    "devPath": "ui",
+    "withGlobalTauri": true
+  },
+  "package": {
+    "productName": "Project Traceability Suite",
+    "version": "2.0.0"
+  },
+  "tauri": {
+    "systemTray": {
+      "iconPath": "icons/icon.png"
+    },
+    "allowlist": {
+      "all": false,
+      "dialog": {
+        "all": false,
+        "save": true
+      },
+      "fs": {
+        "all": false,
+        "writeFile": true
+      }
+    },
+    "bundle": {
+      "active": true,
+      "targets": "all",
+      "identifier": "com.traceability.suite",
+      "icon": [
+        "icons/icon.ico",
+        "icons/icon.png"
+      ],
+      "resources": [],
+      "externalBin": []
+    },
+    "security": {
+      "csp": null
+    },
+    "windows": [
+      {
+        "label": "main",
+        "title": "Project Traceability Suite",
+        "url": "index.html",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 1180,
+        "minHeight": 640,
+        "resizable": true,
+        "maximizable": true,
+        "minimizable": true,
+        "decorations": false,
+        "transparent": false,
+        "alwaysOnTop": false,
+        "visible": false,
+        "center": true
+      }
+    ]
+  }
+}

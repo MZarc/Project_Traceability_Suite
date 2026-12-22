@@ -22,9 +22,12 @@ the Rust binary and the static assets.
 
 ```powershell
 ./build-ui.ps1                 # installs deps once, builds, copies into src-tauri/ui
-cd ..
-cargo build --release          # embeds the fresh bundle
+cd ..\src-tauri
+npx --yes @tauri-apps/cli@1 build --features custom-protocol   # → NSIS setup exe
 ```
+
+For the portable single exe instead, run `cargo build --release --features custom-protocol`
+from `rust-tauri/` — see the root README for the full build matrix.
 
 ### Build from scratch on a new machine
 

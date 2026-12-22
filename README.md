@@ -32,8 +32,8 @@ Version **2.0.0** is a full rewrite of the application shell and backend:
 | **Database** | SQLite (`better-sqlite3`, native module) | Append-only JSON documents, atomic writes, no native modules |
 | **Shell** | Electron 41 (Chromium ~180 MB) | Tauri 1.x + system WebView2 — **~10 MB install** |
 | **Runtime** | Node + npm + bundled Chromium | Nothing — one standalone `.exe` |
-| **Startup** | backend child process + Vite bundle | embedded assets, splash → main window |
-| **Packaging** | electron-builder NSIS | `cargo build --release` → `project-traceability-suite.exe` |
+| **Startup** | backend child process + Vite bundle | embedded assets; the splash owns the screen until the main window is ready |
+| **Packaging** | electron-builder NSIS | Tauri NSIS setup exe — or a portable single `.exe` via cargo |
 
 The **user interface is unchanged** — same screens, same fonts (Montserrat), same dark
 chrome, same filters, same grid, same dialogs. The React/Tailwind client is compiled once
@@ -41,8 +41,9 @@ into static assets and embedded in the Rust binary, so nothing needs a browser o
 
 ### Why it matters on a shop floor
 
-- **Single file to deploy.** One `.exe`. No installer-time downloads, no `node_modules`,
-  no runtime to patch.
+- **One installer — or one portable file.** The NSIS setup exe installs in seconds and the
+  app stays a single standalone binary. Either way: no `node_modules`, no bundled
+  Chromium, no runtime to patch.
 - **No localhost server.** Data no longer travels over an HTTP loopback hop; the UI calls
   Rust commands directly through Tauri's IPC bridge.
 - **Memory-safe storage.** Rust's type system plus atomic (write-then-rename) file writes
@@ -152,6 +153,7 @@ through `invoke` — see `rust-tauri/ui-src/client/src/api.ts` for the exact map
 | Layer | Technologies |
 | :--- | :--- |
 | **Desktop shell** | Rust, Tauri 1.x (system tray, notifications, save dialog), a direct Win32 call marks the data folder hidden |
+| **Installer** | NSIS via the Tauri bundler — a setup exe with its own icon, distinct from the app's |
 | **Renderer** | React 19 + TypeScript + Tailwind v4, Vite — compiled once into static assets |
 | **Storage** | Rust `serde` + atomic JSON documents; `rusqlite` reads the old SQLite file during migration |
 | **Testing** | `cargo test` — storage engine and migration suite |
@@ -161,6 +163,7 @@ through `invoke` — see `rust-tauri/ui-src/client/src/api.ts` for the exact map
 ## 📁 Repository structure
 
 ```
+dev-tauri.bat                   # dev launcher — Vite hot reload + the Tauri app
 rust-tauri/
 ├── ui-src/                     # UI source (React + Tailwind) — build input only
 │   ├── client/src/
@@ -187,15 +190,35 @@ rust-tauri/
 
 ## 🚀 Getting started
 
-### Build the desktop app
+### Build the setup installer
+
+```powershell
+cd rust-tauri\ui-src
+./build-ui.ps1                 # refreshes the embedded UI bundle — skip when the UI is unchanged
+cd ..\src-tauri
+npx --yes @tauri-apps/cli@1 build --features custom-protocol
+# → rust-tauri\target\release\bundle\nsis\Project Traceability Suite_2.0.0_x64-setup.exe
+```
+
+The first bundling run downloads the NSIS toolchain once into `%LOCALAPPDATA%\tauri`. The
+setup exe carries its own icon (`icons/installer_icon.ico`), distinct from the app icon.
+
+### Build the portable exe
 
 ```powershell
 cd rust-tauri
-cargo build --release
+cargo build --release --features custom-protocol
 # → rust-tauri\target\release\project-traceability-suite.exe
 ```
 
-Run it: `.\target\release\project-traceability-suite.exe` (no installer, no companion files).
+Run it directly — no installer, no companion files. Without `--features custom-protocol`
+the binary stays in dev mode and expects the Vite dev server.
+
+### Develop with hot reload
+
+```powershell
+.\dev-tauri.bat    # repo root — Vite dev server + the app; UI edits reload live
+```
 
 ### Rebuild the UI after an interface change
 

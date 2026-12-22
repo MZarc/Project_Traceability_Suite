@@ -11,5 +11,14 @@ serde_json = "1"
 # Reads the previous version's SQLite file so records migrate automatically.
 rusqlite = { version = "0.31", features = ["bundled"] }
 
+# Opens external links (GitHub, portfolio, mail) in the system default apps.
+open = "3"
+
+[features]
+# Production builds embed the UI bundle into the exe (no dev server needed):
+# build with `cargo build --release --features custom-protocol`. Plain
+# `cargo run` / `cargo build` stays in dev mode (loads the vite dev server).
+custom-protocol = ["tauri/custom-protocol"]
+
 [build-dependencies]
-tauri-build = "1"
+tauri-build = { version = "1", features = [] }

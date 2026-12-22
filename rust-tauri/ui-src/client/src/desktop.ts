@@ -12,6 +12,7 @@ interface ElectronApi {
   updateStats: (stats: { pending: number; completed: number; overdue: number }) => void;
   windowControl: (action: WindowAction) => void;
   bringToFront: () => void;
+  openExternal: (url: string) => void;
   onMaximizedStateChange: (cb: (maximized: boolean) => void) => void;
 }
 
@@ -49,6 +50,10 @@ export function installDesktopBridge(): void {
       else if (action === 'quit') void invoke('win_quit');
     },
     bringToFront: () => void invoke('bring_to_front'),
+    openExternal: (url) =>
+      void invoke('open_external', { url }).catch((err: unknown) =>
+        console.error('[LINK] Could not open external link:', err),
+      ),
     onMaximizedStateChange: (cb) => {
       invoke('win_is_maximized').then(cb).catch(() => cb(false));
       const listen = tauri().event.listen;

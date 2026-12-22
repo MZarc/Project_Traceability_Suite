@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Database, Loader2, Plug, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import axios from '../api';
+import DropdownMenu from './DropdownMenu';
 
 type DbConfig = {
   id?: number;
@@ -129,17 +130,17 @@ const DatabaseSettings = () => {
         <form onSubmit={submit} className="grid grid-cols-1 gap-3 md:grid-cols-2">
           <label className="text-[9px] font-black uppercase tracking-[0.2em] text-slate-400">
             Backend type
-            <select
-              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-[12px] font-semibold text-slate-800"
-              value={form.backend_type}
-              onChange={(e) => setForm({ ...form, backend_type: e.target.value })}
-            >
-              {BACKENDS.map((b) => (
-                <option key={b.value} value={b.value}>
-                  {b.label}
-                </option>
-              ))}
-            </select>
+            <div className="mt-1">
+              <DropdownMenu
+                variant="light"
+                value={form.backend_type}
+                onChange={(value) => setForm({ ...form, backend_type: value })}
+                options={BACKENDS}
+                className="w-full"
+                buttonClassName="!h-[38px] rounded-xl"
+                menuClassName="w-full"
+              />
+            </div>
           </label>
 
           <label className="text-[9px] font-black uppercase tracking-[0.2em] text-slate-400">
@@ -162,7 +163,9 @@ const DatabaseSettings = () => {
             />
           </label>
 
-          <div className="flex items-end gap-2">
+          {/* flex-wrap: the Cancel button appears only while editing and must
+              never overflow the form cell. */}
+          <div className="flex flex-wrap items-end gap-2">
             <button
               type="submit"
               disabled={busy}

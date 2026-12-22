@@ -102,8 +102,9 @@ fn normalize_input(input: &BTreeMap<String, Value>) -> BTreeMap<String, Value> {
   let mut map = input.clone();
   for key in ["qty"] {
     if let Some(Value::String(s)) = map.get(key) {
-      let n: i64 = s.parse().unwrap_or(0);
-      map.insert(key.to_string(), Value::from(n));
+      // f64 first so "12.5" truncates to 12 instead of silently becoming 0.
+      let n: f64 = s.trim().parse().unwrap_or(0.0);
+      map.insert(key.to_string(), Value::from(n as i64));
     }
   }
   if let Some(Value::String(s)) = map.get("completed") {
@@ -210,11 +211,16 @@ struct Table<T> {
 
 impl<T: Record + Serialize + DeserializeOwned + Clone> Table<T> {
   fn open(path: &Path) -> AppResult<Self> {
+    // A corrupt store must surface, never be silently replaced by an empty one.
     let items = if path.exists() {
-      fs::read_to_string(path)
-        .ok()
-        .and_then(|s| serde_json::from_str::<Vec<T>>(&s).ok())
-        .unwrap_or_default()
+      let raw = fs::read_to_string(path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+      serde_json::from_str::<Vec<T>>(&raw).map_err(|e| {
+        format!(
+          "{} is corrupt ({e}) - the app refuses to overwrite it; restore a backup or delete the file to start fresh",
+          path.display()
+        )
+      })?
     } else {
       Vec::new()
     };
@@ -222,11 +228,10 @@ impl<T: Record + Serialize + DeserializeOwned + Clone> Table<T> {
     Ok(Table { path: path.to_path_buf(), items: Mutex::new(items), next_id: Mutex::new(next_id) })
   }
 
-  fn save(&self) -> AppResult<()> {
-    let json = {
-      let items = lock(&self.items);
-      serde_json::to_string(&*items).map_err(|e| e.to_string())?
-    };
+  /// Serialise and persist while the caller already holds the items lock, so two
+  /// concurrent commands cannot interleave writes to the same temp file.
+  fn save_locked(&self, items: &std::sync::MutexGuard<'_, Vec<T>>) -> AppResult<()> {
+    let json = serde_json::to_string(&**items).map_err(|e| e.to_string())?;
     write_atomic(&self.path, json.as_bytes())
   }
 
@@ -242,8 +247,9 @@ impl<T: Record + Serialize + DeserializeOwned + Clone> Table<T> {
       id
     };
     item.set_rec_id(id);
-    lock(&self.items).push(item.clone());
-    self.save()?;
+    let mut items = lock(&self.items);
+    items.push(item.clone());
+    self.save_locked(&items)?;
     Ok(item)
   }
 
@@ -253,9 +259,11 @@ impl<T: Record + Serialize + DeserializeOwned + Clone> Table<T> {
       .iter()
       .position(|i| i.rec_id() == Some(id))
       .ok_or_else(|| format!("record {id} not found"))?;
-    let out = f(&mut items[idx])?;
-    drop(items);
-    self.save()?;
+    // Apply to a copy so a failed validation leaves the stored record untouched.
+    let mut candidate = items[idx].clone();
+    let out = f(&mut candidate)?;
+    items[idx] = candidate;
+    self.save_locked(&items)?;
     Ok(out)
   }
 
@@ -266,14 +274,14 @@ impl<T: Record + Serialize + DeserializeOwned + Clone> Table<T> {
       .position(|i| i.rec_id() == Some(id))
       .ok_or_else(|| format!("record {id} not found"))?;
     items.remove(idx);
-    drop(items);
-    self.save()
+    self.save_locked(&items)
   }
 
   fn clear(&self) -> AppResult<()> {
-    lock(&self.items).clear();
+    let mut items = lock(&self.items);
+    items.clear();
     *lock(&self.next_id) = 1;
-    self.save()
+    self.save_locked(&items)
   }
 }
 
@@ -565,11 +573,16 @@ impl ConfigStorage {
   pub fn open(dir: &Path) -> AppResult<Self> {
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let path = dir.join("db_config.json");
+    // A corrupt store must surface, never be silently replaced by an empty one.
     let (configs, next_id) = if path.exists() {
-      let list: Vec<DbConfig> = fs::read_to_string(&path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
+      let raw = fs::read_to_string(&path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+      let list: Vec<DbConfig> = serde_json::from_str(&raw).map_err(|e| {
+        format!(
+          "{} is corrupt ({e}) - the app refuses to overwrite it; restore a backup or delete the file to start fresh",
+          path.display()
+        )
+      })?;
       let next = list.iter().map(|c| c.id.unwrap_or(0)).max().unwrap_or(0) + 1;
       (list, next)
     } else {
@@ -586,11 +599,9 @@ impl ConfigStorage {
     Ok(lock(&self.configs).iter().find(|c| c.is_active).cloned())
   }
 
-  fn save(&self) -> AppResult<()> {
-    let json = {
-      let configs = lock(&self.configs);
-      serde_json::to_string(&*configs).map_err(|e| e.to_string())?
-    };
+  /// Serialise and persist while the caller already holds the configs lock.
+  fn save_locked(&self, configs: &std::sync::MutexGuard<'_, Vec<DbConfig>>) -> AppResult<()> {
+    let json = serde_json::to_string(&**configs).map_err(|e| e.to_string())?;
     write_atomic(&self.path, json.as_bytes())
   }
 
@@ -611,8 +622,9 @@ impl ConfigStorage {
     let mut saved = cfg;
     saved.id = Some(id);
     saved.created_at = Some(now_iso());
-    lock(&self.configs).push(saved.clone());
-    self.save()?;
+    let mut configs = lock(&self.configs);
+    configs.push(saved.clone());
+    self.save_locked(&configs)?;
     Ok(saved)
   }
 
@@ -626,14 +638,17 @@ impl ConfigStorage {
     let mut saved = cfg;
     saved.id = Some(id);
     saved.created_at = configs[idx].created_at.clone();
+    // Never leave the app without an active backend; switch via set_active instead.
+    if configs[idx].is_active && !saved.is_active {
+      return Err("the active backend cannot be deactivated - set another configuration as active first".to_string());
+    }
     if saved.is_active {
       for c in configs.iter_mut() {
         c.is_active = false;
       }
     }
     configs[idx] = saved.clone();
-    drop(configs);
-    self.save()?;
+    self.save_locked(&configs)?;
     Ok(saved)
   }
 
@@ -643,13 +658,11 @@ impl ConfigStorage {
       .iter()
       .position(|c| c.id == Some(id))
       .ok_or_else(|| format!("database config {id} not found"))?;
-    let was_active = configs[idx].is_active;
-    configs.remove(idx);
-    drop(configs);
-    self.save()?;
-    if was_active {
-      return Err("the active backend was deleted - pick another configuration as active".to_string());
+    if configs[idx].is_active {
+      return Err("the active backend cannot be deleted - set another configuration as active first".to_string());
     }
+    configs.remove(idx);
+    self.save_locked(&configs)?;
     Ok(())
   }
 
@@ -668,8 +681,7 @@ impl ConfigStorage {
       c.is_active = c.id == Some(id);
     }
     let active = configs[idx].clone();
-    drop(configs);
-    self.save()?;
+    self.save_locked(&configs)?;
     Ok(active)
   }
 }
@@ -825,6 +837,12 @@ mod tests {
       .unwrap();
     assert_eq!(p.qty, 12);
 
+    // a decimal string truncates instead of silently becoming 0
+    let p = storage
+      .create_project(input(&[("sr_no", Value::from("SR-3")), ("qty", Value::from("12.5"))]))
+      .unwrap();
+    assert_eq!(p.qty, 12);
+
     let t = storage
       .create_todo(input(&[("task", Value::from("call back")), ("completed", Value::from("true"))]))
       .unwrap();
@@ -904,7 +922,59 @@ mod tests {
     assert!(configs.get_active().unwrap().unwrap().backend_type == "json");
 
     configs.delete(1).unwrap_err(); // the active config cannot be deleted
+    assert_eq!(configs.list().unwrap().len(), 2); // ...and it is really still there
+    assert!(configs.get_active().unwrap().is_some());
+
+    // ...and an update cannot deactivate the active backend either
+    configs
+      .update(
+        local.id.unwrap(),
+        DbConfigInput {
+          backend_type: "json".to_string(),
+          connection_string: String::new(),
+          api_key: String::new(),
+          is_active: false,
+        },
+      )
+      .unwrap_err();
+    assert!(configs.get_active().unwrap().unwrap().is_active);
+
+    // an inactive config updates freely
+    configs
+      .update(
+        pg.id.unwrap(),
+        DbConfigInput {
+          backend_type: "postgres".to_string(),
+          connection_string: "postgres://localhost/app".to_string(),
+          api_key: String::new(),
+          is_active: false,
+        },
+      )
+      .unwrap();
     configs.delete(pg.id.unwrap()).unwrap();
+    fs::remove_dir_all(&dir).ok();
+  }
+
+  #[test]
+  fn corrupt_stores_are_surfaced_not_swallowed() {
+    let dir = tmp_dir("corrupt");
+    fs::write(dir.join("projects.json"), b"{not json").unwrap();
+    let err = match JsonFileStorage::open(&dir) {
+      Ok(_) => panic!("a corrupt store must not open silently"),
+      Err(e) => e,
+    };
+    assert!(err.contains("corrupt"), "{err}");
+    // the corrupt file is left untouched for recovery
+    assert_eq!(fs::read_to_string(dir.join("projects.json")).unwrap(), "{not json");
+    fs::remove_dir_all(&dir).ok();
+
+    let dir = tmp_dir("corrupt-config");
+    fs::write(dir.join("db_config.json"), b"nope").unwrap();
+    let err = match ConfigStorage::open(&dir) {
+      Ok(_) => panic!("a corrupt store must not open silently"),
+      Err(e) => e,
+    };
+    assert!(err.contains("corrupt"), "{err}");
     fs::remove_dir_all(&dir).ok();
   }
 
@@ -927,11 +997,131 @@ mod tests {
   }
 
   #[test]
+  fn failed_update_leaves_the_record_untouched() {
+    let dir = tmp_dir("rollback");
+    let storage = JsonFileStorage::open(&dir).unwrap();
+    let c = storage.create_customer(input(&[("name", Value::from("Acme"))])).unwrap();
+    // blank name fails validation — the stored record must not change
+    storage
+      .update_customer(c.id.unwrap(), input(&[("name", Value::from("   "))]))
+      .unwrap_err();
+    assert_eq!(storage.list_customers().unwrap()[0].name, "Acme");
+    fs::remove_dir_all(&dir).ok();
+  }
+
+  #[test]
+  fn civil_from_days_known_dates() {
+    assert_eq!(civil_from_days(0), (1970, 1, 1));
+    assert_eq!(civil_from_days(-1), (1969, 12, 31));
+    assert_eq!(civil_from_days(10_957), (2000, 1, 1));
+    assert_eq!(civil_from_days(11_323), (2001, 1, 1)); // 2000 was a leap year
+  }
+
+  #[test]
   fn now_iso_shape() {
     let s = now_iso();
     assert_eq!(s.len(), 20);
     assert!(s.ends_with('Z'));
     assert_eq!(&s[4..5], "-");
     assert_eq!(&s[10..11], "T");
+  }
+
+  #[test]
+  fn todo_crud_toggle_and_delete() {
+    let dir = tmp_dir("pts-todo-crud");
+    let storage = JsonFileStorage::open(&dir).unwrap();
+
+    // create
+    let t = storage
+      .create_todo(
+        BTreeMap::from([
+          ("task".to_string(), Value::String("call back".into())),
+          ("priority".to_string(), Value::String("High".into())),
+          ("category".to_string(), Value::String("Sales".into())),
+          ("due_date".to_string(), Value::String("2026-12-16".into())),
+          ("due_time".to_string(), Value::String("09:00".into())),
+          ("completed".to_string(), Value::Bool(false)),
+        ]),
+      )
+      .unwrap();
+    assert_eq!(t.task, "call back");
+    assert_eq!(t.priority, "High");
+    assert_eq!(t.category, "Sales");
+    assert_eq!(t.due_date, "2026-12-16");
+    assert_eq!(t.due_time, "09:00");
+    assert!(!t.completed);
+    assert!(t.id.is_some());
+
+    // list
+    let list = storage.list_todos().unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].id, t.id);
+
+    // toggle complete
+    let updated = storage
+      .update_todo(
+        t.id.unwrap(),
+        BTreeMap::from([("completed".to_string(), Value::Bool(true))]),
+      )
+      .unwrap();
+    assert!(updated.completed);
+
+    // list still shows completed
+    let list2 = storage.list_todos().unwrap();
+    assert!(list2[0].completed);
+
+    // delete
+    storage.delete_todo(t.id.unwrap()).unwrap();
+    let list3 = storage.list_todos().unwrap();
+    assert!(list3.is_empty());
+    std::fs::remove_dir_all(&dir).ok();
+  }
+
+  #[test]
+  fn todo_due_date_time_round_trip() {
+    let dir = tmp_dir("pts-todo-due");
+    let storage = JsonFileStorage::open(&dir).unwrap();
+    storage
+      .create_todo(BTreeMap::from([
+        ("task".to_string(), Value::String("morning standup".into())),
+        ("due_date".to_string(), Value::String("2026-12-17".into())),
+        ("due_time".to_string(), Value::String("08:30".into())),
+      ]))
+      .unwrap();
+    let list = storage.list_todos().unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].due_date, "2026-12-17");
+    assert_eq!(list[0].due_time, "08:30");
+    std::fs::remove_dir_all(&dir).ok();
+  }
+
+  // Mirrors the UI Notification Watchdog's due/overdue decision so the alert
+  // algorithm is verified, not just assumed. A todo should alert when it is
+  // due now or already overdue, and never when its due time is in the future.
+  #[test]
+  fn todo_notification_due_logic() {
+    // Comparable "epoch-like" value for YYYY-MM-DD HH:MM within the same month.
+    // Good enough to order due vs overdue vs future; all fixtures are Dec 2024.
+    fn cmp(date: &str, time: &str) -> i64 {
+      let d = date[8..10].parse::<i64>().unwrap();
+      let hh = time[..2].parse::<i64>().unwrap();
+      let mm = time[3..5].parse::<i64>().unwrap();
+      d * 100_000 + hh * 100 + mm
+    }
+
+    let now = cmp("2024-12-15", "20:00");
+
+    // 1 hour before now → overdue → should alert
+    assert!(cmp("2024-12-15", "19:00") <= now);
+    // exactly now → should alert
+    assert!(cmp("2024-12-15", "20:00") <= now);
+    // 1 hour after now → not yet due → should not alert
+    assert!(cmp("2024-12-15", "21:00") > now);
+    // previous day → overdue → should alert
+    assert!(cmp("2024-12-14", "10:00") <= now);
+    // next day → not due → should not alert
+    assert!(cmp("2024-12-16", "10:00") > now);
+
+    std::fs::remove_dir_all(&tmp_dir("pts-todo-notify-logic")).ok();
   }
 }

@@ -1,14 +1,22 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { CHANGELOG_DATA } from '../config/changelog';
 import { GitCommit, Milestone, Terminal, ChevronRight, Zap } from 'lucide-react';
 
+const PAGE_SIZE = 3;
+
 const ChangeLog: React.FC = () => {
+  // Lazy pagination: only the newest versions render until the user asks for
+  // more, so the settings modal stays light no matter how long the history gets.
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const visible = CHANGELOG_DATA.slice(0, visibleCount);
+  const hasMore = visibleCount < CHANGELOG_DATA.length;
+
   return (
     <div className="space-y-10 py-2">
-      {CHANGELOG_DATA.map((entry, idx) => (
+      {visible.map((entry, idx) => (
         <div key={entry.version} className="relative pl-10 group">
           {/* Timeline Connector */}
-          {idx !== CHANGELOG_DATA.length - 1 && (
+          {idx !== visible.length - 1 && (
             <div className="absolute left-[19px] top-10 bottom-[-40px] w-px bg-slate-200 group-hover:bg-emerald-200 transition-colors" />
           )}
           
@@ -75,12 +83,26 @@ const ChangeLog: React.FC = () => {
         </div>
       ))}
 
+      {hasMore && (
+        <div className="flex justify-center pt-2 pb-1">
+          <button
+            type="button"
+            onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
+            className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-6 py-2 text-xs font-black text-emerald-700 transition-all cursor-pointer"
+          >
+            Load More Versions ({CHANGELOG_DATA.length - visibleCount} remaining)
+          </button>
+        </div>
+      )}
+
       {/* End of Line */}
-      <div className="flex items-center justify-center py-6 opacity-20">
-        <div className="h-px w-12 bg-slate-300" />
-        <span className="mx-4 text-[10px] font-black uppercase tracking-[0.4em] text-slate-400 whitespace-nowrap">End of History</span>
-        <div className="h-px w-12 bg-slate-300" />
-      </div>
+      {!hasMore && (
+        <div className="flex items-center justify-center py-6 opacity-20">
+          <div className="h-px w-12 bg-slate-300" />
+          <span className="mx-4 text-[10px] font-black uppercase tracking-[0.4em] text-slate-400 whitespace-nowrap">End of History</span>
+          <div className="h-px w-12 bg-slate-300" />
+        </div>
+      )}
     </div>
   );
 };

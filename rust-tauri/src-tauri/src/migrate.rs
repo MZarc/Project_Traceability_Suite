@@ -261,6 +261,10 @@ fn read_columns(conn: &rusqlite::Connection) -> Result<Vec<DynamicColumn>, Strin
 mod tests {
   use super::*;
 
+  // APPDATA is process-wide state: the tests that swap it must not run in
+  // parallel threads, or one test's remove_var can land inside another's run.
+  static APPDATA_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
   /// Builds a database with the exact shape the previous version created.
   fn seed_legacy(path: &Path) {
     let conn = rusqlite::Connection::open(path).unwrap();
@@ -294,6 +298,7 @@ mod tests {
 
   #[test]
   fn migrates_rows_and_preserves_ids() {
+    let _guard = APPDATA_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("pts-migrate-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -352,6 +357,7 @@ mod tests {
 
   #[test]
   fn never_overwrites_an_existing_store() {
+    let _guard = APPDATA_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("pts-migrate-existing-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

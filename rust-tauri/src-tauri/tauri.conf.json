@@ -1,7 +1,7 @@
 {
   "build": {
     "distDir": "ui",
-    "devPath": "ui",
+    "devPath": "http://localhost:5173",
     "withGlobalTauri": true
   },
   "package": {
@@ -25,12 +25,17 @@
     },
     "bundle": {
       "active": true,
-      "targets": "all",
+      "targets": ["nsis"],
       "identifier": "com.traceability.suite",
       "icon": [
         "icons/icon.ico",
         "icons/icon.png"
       ],
+      "windows": {
+        "nsis": {
+          "installerIcon": "icons/installer_icon.ico"
+        }
+      },
       "resources": [],
       "externalBin": []
     },

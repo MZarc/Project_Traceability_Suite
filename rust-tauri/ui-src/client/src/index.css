@@ -294,7 +294,10 @@ button {
 
 .sheet-scroll {
   overscroll-behavior: contain;
-  scrollbar-gutter: stable both-edges;
+  /* 'stable', NOT 'both-edges': both-edges reserves a gutter on the LEFT edge
+     too, which opens a visible gap between the sheet border and the SR No
+     column. Stable reserves only the scrollbar side. */
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: rgba(16, 185, 129, 0.35) rgba(226, 232, 240, 0.3);
 }
@@ -652,8 +655,13 @@ button {
 .stage-separator-cell.editing-stage-cell,
 td.editing-stage-cell {
   z-index: 9999 !important;
-  position: relative !important;
   overflow: visible !important;
+}
+/* Sticky (frozen) columns must KEEP position:sticky while they are being
+   edited - forcing relative there makes the cell jump out from under the
+   cursor. Only non-sticky cells need the relative fallback. */
+td.editing-stage-cell:not(.sticky) {
+  position: relative !important;
 }
 .stage-separator-cell::after {
   content: '';
@@ -777,7 +785,42 @@ td.editing-stage-cell {
   font-weight: 800;
 }
 
-/* ─── Premium Dropdown Scrollbar ────────────────────────── */
+/* ─── Compact Sheet Table ───────────────────────────────────
+   Same look, tighter: smaller header rows, narrower cells,
+   compact borders and a slim pagination footer. Scoped to
+   .sheet-shell so nothing else changes. */
+.sheet-shell {
+  border-radius: 10px !important;
+}
+.sheet-shell .table-header-row th {
+  font-size: 9px !important;
+  letter-spacing: 0.14em !important;
+}
+.sheet-shell td {
+  font-size: 11px !important;
+  line-height: 1.3 !important;
+}
+.sheet-shell .data-row td {
+  border-bottom-color: rgba(15,23,42,0.08) !important;
+  border-right-color: rgba(15,23,42,0.08) !important;
+}
+
+/* Pagination footer — slim and light */
+.sheet-pager {
+  border-top-color: rgba(15,23,42,0.08) !important;
+  background: rgba(248,250,252,0.7) !important;
+}
+.sheet-pager button {
+  height: 24px !important;
+  min-width: 24px !important;
+  padding: 0 6px !important;
+  font-size: 10px !important;
+}
+.sheet-pager .text-\[10px\] {
+  font-size: 10px !important;
+}
+
+/* Premium Dropdown Scrollbar ────────────────────────── */
 .custom-dropdown-scroll::-webkit-scrollbar {
   width: 4px;
 }

@@ -20,7 +20,7 @@ use database::*;
 use models::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const MIN_SPLASH_MS: u64 = 2200;
+const MIN_SPLASH_MS: u64 = 2500;
 /// Set by the single-instance watcher when another launch pings us.
 static FOCUS_REQUEST: AtomicBool = AtomicBool::new(false);
 
@@ -273,6 +273,12 @@ fn win_quit(app: AppHandle) {
 
 #[tauri::command]
 fn bring_to_front(app: AppHandle) {
+  // The main window must stay hidden until the splash is gone: the UI's
+  // startup deadline alert, a tray click or a second launch must not raise it
+  // while the splash is still up.
+  if app.get_window("splash").is_some() {
+    return;
+  }
   if let Some(window) = app.get_window("main") {
     let _ = window.unminimize();
     let _ = window.show();
@@ -288,6 +294,18 @@ fn notify(app: AppHandle, title: String, body: String) {
     .title(title)
     .body(body);
   notification.show().ok();
+}
+
+/// Opens external links (GitHub, portfolio, mail) in the system's default
+/// browser / mail client. Scheme-whitelisted: only http(s) and mailto URLs
+/// may leave the app, so the webview can never launch arbitrary programs.
+#[tauri::command]
+fn open_external(url: String) -> AppResult<OkReply> {
+  if !(url.starts_with("https://") || url.starts_with("http://") || url.starts_with("mailto:")) {
+    return Err("only http(s) and mailto links can be opened".to_string());
+  }
+  open::that(&url).map_err(|e| format!("could not open the link: {e}"))?;
+  Ok(OkReply { success: true })
 }
 
 /// Live tray counters, refreshed by the UI whenever it recomputes statistics.
@@ -314,11 +332,10 @@ fn build_tray(icon: Option<tauri::Icon>) -> SystemTray {
     .add_item(CustomMenuItem::new("quit".to_string(), "Quit"));
 
   let tray = SystemTray::new().with_menu(menu).with_tooltip("Project Traceability Suite");
-  let tray = match icon {
+  match icon {
     Some(icon) => tray.with_icon(icon),
     None => tray,
-  };
-  tray
+  }
 }
 
 fn show_main_window(app: &AppHandle) {
@@ -401,12 +418,11 @@ fn main() {
 
       let handle = app.handle();
       std::thread::spawn(move || {
+        // The splash always stays up for its full minimum - a ping from a
+        // second launch must not cut it short; it only raises the window a
+        // moment later (the post-splash loop consumes the ping).
         let deadline = std::time::Instant::now() + std::time::Duration::from_millis(MIN_SPLASH_MS);
-        // Serve "come to the front" pings from a second launch while we wait.
         while std::time::Instant::now() < deadline {
-          if FOCUS_REQUEST.swap(false, Ordering::SeqCst) {
-            break;
-          }
           std::thread::sleep(std::time::Duration::from_millis(50));
         }
         if let Some(splash) = handle.get_window("splash") {
@@ -472,6 +488,7 @@ fn main() {
       win_quit,
       bring_to_front,
       notify,
+      open_external,
       update_tray_stats,
     ])
     .run(context)

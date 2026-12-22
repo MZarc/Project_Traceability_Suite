@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useDeferredValue } from 'react';
 import axios from './api';
-import { Check, ClipboardList, ListChecks, Minus, Pencil, Plus, Search, Trash2, Upload, X, Calendar, Tag, AlertCircle, Clock, Bell, User, ChevronRight, ChevronLeft, ChevronDown, ChevronsLeft, ChevronsRight, ShieldAlert, BarChart2, HelpCircle, Settings, MessageSquare, Edit3, Building2, Database } from 'lucide-react';
+import { Check, ClipboardList, ListChecks, Minus, Pencil, Plus, Search, Trash2, Upload, X, Calendar, Tag, AlertCircle, Clock, Bell, User, ChevronRight, ChevronLeft, ChevronDown, ChevronsLeft, ChevronsRight, ShieldAlert, BarChart2, HelpCircle, Settings, MessageSquare, Edit3, Building2, Database, GitBranch, Globe, Mail } from 'lucide-react';
 import ExcelJS from 'exceljs';
 import { saveAs } from './desktop';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -142,6 +142,8 @@ type AppDialogState = {
   cancelLabel?: string;
   tone?: 'default' | 'danger';
   onConfirm?: (() => void | Promise<void>) | null;
+  /** Fired when the user dismisses (cancel / X) without confirming. */
+  onDismiss?: (() => void) | null;
 };
 
 type DueAlertSeverity = 'TODAY' | 'SOON' | 'OVERDUE';
@@ -175,6 +177,7 @@ declare global {
       updateStats?: (stats: { pending: number; completed: number; overdue: number }) => void;
       windowControl?: (action: 'minimize' | 'close' | 'maximize') => void;
       bringToFront?: () => void;
+      openExternal?: (url: string) => void;
       onMaximizedStateChange?: (callback: (isMaximized: boolean) => void) => void;
     };
   }
@@ -191,6 +194,19 @@ const parseStages = (value: string | Stages): Stages => {
 
 const normalizeText = (value: unknown) => String(value ?? '').trim();
 const normalizeSrNo = (value: unknown) => normalizeText(value).replace(/\.0+$/, '');
+
+/// Customer names matching a typed query - shared by the new-entry form's
+/// customer field and the inline customer cell editor.
+const findCustomerNames = (source: { customer?: string }[], query: string) => {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const set = new Set<string>();
+  source.forEach((p) => {
+    const name = (p.customer || '').trim();
+    if (name && name.toLowerCase() !== 'n/a' && name.toLowerCase().includes(q)) set.add(name);
+  });
+  return Array.from(set).slice(0, 8);
+};
 const isDateHeader = (header: string) => header.toLowerCase().includes('date');
 const getEndOfLocalDay = (value = new Date()) => new Date(value.getFullYear(), value.getMonth(), value.getDate(), 23, 59, 59, 999).getTime();
 
@@ -425,7 +441,13 @@ const AppDialog = React.memo(({ state, onConfirm, onClose }: { state: AppDialogS
         </div>
         <div className="mt-6 flex justify-end gap-2">
           {state.cancelLabel && (
-            <button onClick={onClose} className="rounded-xl border border-slate-200 px-4 py-2 text-[11px] font-semibold text-slate-600">
+            <button
+              onClick={() => {
+                state.onDismiss?.();
+                onClose();
+              }}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-[11px] font-semibold text-slate-600"
+            >
               {state.cancelLabel}
             </button>
           )}
@@ -479,7 +501,7 @@ const ProjectRow = React.memo(({
       onClick={(e) => onSelect(project, e)}
       className={`data-row cursor-pointer ${selected ? 'row-selected' : ''} ${isRowEditing ? 'z-[100] relative' : ''}`}
     >
-      {renderCell(project, 'sr_no', 'project', <span className="text-[13px] font-bold text-slate-600">{project.sr_no}</span>, `sticky left-0 z-10 ${selected ? 'bg-[#ecfdf5]' : 'bg-white'} border-b border-r border-slate-300 px-2 py-3.5 text-center`)}
+      {renderCell(project, 'sr_no', 'project', <span className="text-[13px] font-bold text-slate-600">{project.sr_no}</span>, `sticky left-0 z-10 ${selected ? 'bg-[#ecfdf5]' : 'bg-white'} border-b border-r border-slate-300 px-2 py-2 text-center`, 'SR NO IS NOT EDITABLE')}
       {renderCell(
         project, 
         'project_name', 
@@ -496,7 +518,7 @@ const ProjectRow = React.memo(({
           <span className="underline decoration-emerald-500/30 underline-offset-4 group-hover:decoration-emerald-500">{project.project_name || '---'}</span>
           <BarChart2 className="h-3.5 w-3.5 text-emerald-500 opacity-60 group-hover:opacity-100 group-hover:scale-110 transition-all shrink-0" />
         </button>, 
-        `sticky left-[56px] z-10 ${selected ? 'bg-[#ecfdf5]' : 'bg-white'} border-b border-r border-slate-300 px-2 py-3.5 text-center`
+        `sticky left-[56px] z-10 ${selected ? 'bg-[#ecfdf5]' : 'bg-white'} border-b border-r border-slate-300 px-2 py-2 text-center`
       )}
       {renderCell(
         project, 
@@ -513,24 +535,24 @@ const ProjectRow = React.memo(({
         >
           <span className="truncate group-hover:underline underline-offset-2 decoration-sky-400">{project.customer || '---'}</span>
         </button>, 
-        `sticky left-[266px] z-10 ${selected ? 'bg-[#ecfdf5]' : 'bg-white'} border-b border-r border-slate-300 px-3 py-3.5 text-center`
+        `sticky left-[266px] z-10 ${selected ? 'bg-[#ecfdf5]' : 'bg-white'} border-b border-r border-slate-300 px-3 py-2 text-center`
       )}
-      {renderCell(project, 'qty', 'project', <span className="text-[13px] font-bold text-slate-700">{project.qty || 0}</span>, `sticky left-[436px] z-10 ${selected ? 'bg-[#ecfdf5]' : 'bg-white'} border-b border-r border-slate-300 px-4 py-3.5 text-center`)}
+      {renderCell(project, 'qty', 'project', <span className="text-[13px] font-bold text-slate-700">{project.qty || 0}</span>, `sticky left-[436px] z-10 ${selected ? 'bg-[#ecfdf5]' : 'bg-white'} border-b border-r border-slate-300 px-4 py-2 text-center`)}
 
       {renderCell(project, 'priority', 'project', (
         <span className={getPriorityBadgeClass(project.priority)}>
           {project.priority}
         </span>
-      ), 'border-b border-r border-slate-300 px-4 py-3.5 text-center')}
+      ), 'border-b border-r border-slate-300 px-4 py-2 text-center')}
 
       {renderCell(project, 'remarks', 'project', (
         <span className={`text-[11px] font-black ${project.remarks ? 'text-rose-600' : 'text-slate-400'}`}>
           {project.remarks || '---'}
         </span>
-      ), 'border-b border-r border-slate-300 px-4 py-3.5 text-center')}
+      ), 'border-b border-r border-slate-300 px-4 py-2 text-center')}
 
-      {renderCell(project, 'due_date', 'project', renderDate(project.due_date, '', 'neutral', 'date-pill-violet'), 'border-b border-r border-slate-300 px-4 py-3.5 text-center')}
-      {renderCell(project, 'completion_date', 'project', renderDate(project.completion_date, '', 'neutral', 'date-pill-pink'), 'border-b border-r border-slate-300 px-4 py-3.5 text-center stage-separator-cell')}
+      {renderCell(project, 'due_date', 'project', renderDate(project.due_date, '', 'neutral', 'date-pill-violet'), 'border-b border-r border-slate-300 px-4 py-2 text-center')}
+      {renderCell(project, 'completion_date', 'project', renderDate(project.completion_date, '', 'neutral', 'date-pill-pink'), 'border-b border-r border-slate-300 px-4 py-2 text-center stage-separator-cell')}
       {STAGE_STRUCTURE.map((stage) => {
         const noteKey = `${stage.name}_remarks`;
         const noteValue = String(project.stages[noteKey] || '');
@@ -640,7 +662,7 @@ const ProjectRow = React.memo(({
                     className={`relative select-none active:bg-sky-100/30 ${isLast ? '' : 'border-r border-slate-200'} ${
                       isEditing
                         ? 'z-[9999] relative shadow-2xl bg-white rounded-xl p-1 border-2 border-emerald-500 flex items-center justify-center w-full min-w-[135px]'
-                        : 'min-w-0 px-3 py-3.5 text-center'
+                        : 'min-w-0 px-3 py-2 text-center'
                     }`}
                     title={key === 'Dispatch_Remaining Qty' ? 'AUTO CALCULATED' : 'DOUBLE CLICK TO EDIT CELL'}
                     onMouseDown={(e) => {
@@ -660,7 +682,7 @@ const ProjectRow = React.memo(({
         );
       })}
 
-      <td className="border-b border-slate-300 px-4 py-3.5">
+      <td className="border-b border-slate-300 px-4 py-2">
         <div className="flex justify-center gap-1.5">
           <button title="EDIT FULL ROW" onClick={(e) => openEditModal(project, e)} className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 text-slate-400 hover:bg-slate-800 hover:text-white hover:border-slate-800 transition-all">
             <Pencil className="h-3.5 w-3.5" />
@@ -684,6 +706,21 @@ const InfoTip = ({ text }: { text: string }) => (
   </div>
 );
 
+/// Opens external links in the system's default browser / mail client via the
+/// Rust bridge; plain browser tabs when previewing without the Tauri shell.
+const openExternalLink = (url: string) => {
+  if (window.electronAPI?.openExternal) window.electronAPI.openExternal(url);
+  else window.open(url, '_blank', 'noreferrer');
+};
+
+const CREDIT_TECH = ['Rust', 'Tauri', 'React 19', 'TypeScript', 'Tailwind CSS', 'Vite', 'SQLite', 'ExcelJS', 'Framer Motion'];
+
+const CREDIT_LINKS = [
+  { icon: GitBranch, label: 'GitHub', value: 'github.com/MZarc', url: 'https://github.com/MZarc' },
+  { icon: Globe, label: 'Portfolio', value: 'meetmistry.vercel.app', url: 'https://meetmistry.vercel.app' },
+  { icon: Mail, label: 'Email', value: 'meetzarc@gmail.com', url: 'mailto:meetzarc@gmail.com' },
+];
+
 export default function App() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [query, setQuery] = useState('');
@@ -691,7 +728,10 @@ export default function App() {
   const [priorityFilter, setPriorityFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
   const [phaseFilter, setPhaseFilter] = useState('All');
-  const [analyticsProject, setAnalyticsProject] = useState<Project | null>(null);
+  const [analyticsProjectId, setAnalyticsProjectId] = useState<number | null>(null);
+  // Derived, not snapshotted, so the analytics modal shows freshly saved rows
+  // (e.g. right after a Gantt bar drag commits) without manual syncing.
+  const analyticsProject = projects.find((p) => p.id === analyticsProjectId) ?? null;
   const [groupBy, setGroupBy] = useState<'None' | 'customer' | 'priority' | 'status' | 'qty' | 'Phase'>('None');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(100);
@@ -746,7 +786,16 @@ export default function App() {
   const [newTodoDueDate, setNewTodoDueDate] = useState('');
   const [newTodoDueTime, setNewTodoDueTime] = useState('');
   const [editingTodoId, setEditingTodoId] = useState<number | null>(null);
-  const notifiedTodos = useRef<Set<string>>(new Set());
+  // Completed state of the todo being edited, so saving an edit does not
+  // silently reopen an already-completed task.
+  const [editingTodoCompleted, setEditingTodoCompleted] = useState(false);
+  /* Todo ids that have already fired a due/overdue alert in THIS session.
+     Cleared for a given id when that todo is edited (new due date/time) so it
+     can alert again at its new time. */
+  const alertedTodoIds = useRef<Set<number | string>>(new Set());
+  /* Todo ids the user dismissed (ACKNOWLEDGE) for this session so we don't
+     re-spam the same overdue task every 20s. */
+  const dismissedTodoIds = useRef<Set<number | string>>(new Set());
   const [importRows, setImportRows] = useState<Record<string, string | number>[]>([]);
   const [importHeaders, setImportHeaders] = useState<string[]>([]);
   const [mappings, setMappings] = useState<Record<string, string>>({});
@@ -756,21 +805,10 @@ export default function App() {
   const editorRef = useRef<HTMLDivElement>(null);
   const noteEditorRef = useRef<HTMLTextAreaElement | null>(null);
   const lastNoteFocusRef = useRef('');
-  const [acknowledgedAlertExpiries, setAcknowledgedAlertExpiries] = useState<Record<string, number>>(() => {
-    try {
-      const stored = localStorage.getItem('traceability-acknowledged-alerts');
-      if (!stored) return {};
-      const parsed = JSON.parse(stored) as string[] | Record<string, number>;
-      if (Array.isArray(parsed)) {
-        const expiry = getEndOfLocalDay();
-        return Object.fromEntries(parsed.map((key) => [key, expiry]));
-      }
-      const now = Date.now();
-      return Object.fromEntries(Object.entries(parsed).filter(([, until]) => Number(until) > now));
-    } catch {
-      return {};
-    }
-  });
+  /* Session-only, like to-do dismissals: a fresh app launch must always re-show
+     due-date alerts. Acknowledging silences an alert until end of day in THIS
+     session; it never survives a restart. */
+  const [acknowledgedAlertExpiries, setAcknowledgedAlertExpiries] = useState<Record<string, number>>({});
   const [isDueAlertOpen, setIsDueAlertOpen] = useState(false);
   const [dialogState, setDialogState] = useState<AppDialogState>({
     open: false,
@@ -821,21 +859,12 @@ export default function App() {
 
   // Requirement 3: Customer auto-complete suggestions (ONLY when user types a letter!)
   const [showCustomerSuggestions, setShowCustomerSuggestions] = useState(false);
-  const customerSuggestions = useMemo(() => {
-    const q = (form.customer || '').trim().toLowerCase();
-    if (!q || q.length === 0) return []; // ONLY when user types a letter!
-
-    const set = new Set<string>();
-    projects.forEach(p => {
-      if (p.customer && typeof p.customer === 'string') {
-        const name = p.customer.trim();
-        if (name && name.toLowerCase() !== 'n/a' && name.toLowerCase().includes(q)) {
-          set.add(name);
-        }
-      }
-    });
-    return Array.from(set).slice(0, 8);
-  }, [form.customer, projects]);
+  const [showCellCustomerSuggestions, setShowCellCustomerSuggestions] = useState(false);
+  const cellCustomerSuggestions = useMemo(
+    () => (editingCell?.key === 'customer' ? findCustomerNames(projects, editingCellValue) : []),
+    [editingCell?.key, editingCellValue, projects],
+  );
+  const customerSuggestions = useMemo(() => findCustomerNames(projects, form.customer), [form.customer, projects]);
 
   const stageColumns = useMemo(
     () => STAGE_STRUCTURE.flatMap((stage) => stage.sub.map((sub) => `${stage.name}_${sub}`)),
@@ -891,7 +920,8 @@ export default function App() {
     }
   }, []);
 
-  // Notification Watchdog
+  // Notification Watchdog — fires a native toast + dialog when a task is due
+  // or overdue, and keeps reminding until completed or dismissed for the session.
   useEffect(() => {
     const checkAlerts = () => {
       const now = new Date();
@@ -899,37 +929,84 @@ export default function App() {
       // and desync from the local date stored in todo.due_date).
       const nowDateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
       const nowTimeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`; // HH:mm
+      const nowMs = now.getTime();
 
-      todos.forEach(todo => {
-        if (!todo.completed && todo.due_date === nowDateStr && todo.due_time === nowTimeStr) {
-          const alertKey = `${todo.id}_${todo.due_date}_${todo.due_time}`;
-          if (!notifiedTodos.current.has(alertKey)) {
-            // Native Windows Notification
-            if (window.electronAPI?.notify) {
-              window.electronAPI.notify('PMS TASK ALERT', `TASK: ${todo.task.toUpperCase()}\nCATEGORY: ${todo.category.toUpperCase()}`);
-            }
-            // High Fidelity Mission Alert
-            setDialogState({
-              open: true,
-              title: 'CRITICAL MISSION ALERT',
-              message: `MISSION BRIEFING\n\nTARGET: ${todo.task.toUpperCase()}\nCATEGORY: ${todo.category.toUpperCase()}\nPRIORITY: ${todo.priority.toUpperCase()}\n\nSTRIKE TIME: REACHED\n\nCommand suggests immediate fulfillment of this objective. Mark as completed or acknowledge to silence.`,
-              confirmLabel: 'MARK AS COMPLETED',
-              cancelLabel: 'ACKNOWLEDGE',
-              tone: 'danger',
-              onConfirm: async () => {
-                await axios.put(`${API_URL}/todos/${todo.id}`, { ...todo, completed: true });
-                await loadTodos();
-              }
-            });
-            notifiedTodos.current.add(alertKey);
-          }
+      for (const todo of todos) {
+        if (todo.completed) continue;
+        const id = todo.id;
+        if (id == null) continue;
+
+        // Never re-spam a task the user explicitly dismissed this session.
+        if (dismissedTodoIds.current.has(id)) continue;
+        // Don't re-fire the same due instant twice in one session.
+        if (alertedTodoIds.current.has(id)) continue;
+
+        // Compute the due moment in epoch ms so we can detect "due now OR overdue".
+        let dueMs: number | null = null;
+        if (todo.due_date && todo.due_time) {
+          const [y, m, d] = todo.due_date.split('-').map(Number);
+          const [hh, mm] = todo.due_time.split(':').map(Number);
+          dueMs = new Date(y, m - 1, d, hh, mm).getTime();
         }
-      });
+        const isDueOrOverdue = dueMs != null && dueMs <= nowMs;
+        const isExactMinute = todo.due_date === nowDateStr && todo.due_time === nowTimeStr;
+
+        if (!isDueOrOverdue && !isExactMinute) continue;
+
+        // ── 1. Native Windows toast (via Tauri) ─────────────────────────
+        if (window.electronAPI?.notify) {
+          window.electronAPI.notify(
+            'PMS TASK ALERT',
+            `TASK: ${todo.task.toUpperCase()}\nCATEGORY: ${todo.category.toUpperCase()}`
+          );
+        }
+
+        // ── 2. In-app mission alert dialog ──────────────────────────────
+        setDialogState({
+          open: true,
+          title: 'CRITICAL MISSION ALERT',
+          message: `MISSION BRIEFING\n\nTARGET: ${todo.task.toUpperCase()}\nCATEGORY: ${todo.category.toUpperCase()}\nPRIORITY: ${todo.priority.toUpperCase()}\n\nSTRIKE TIME: REACHED\n\nCommand suggests immediate fulfillment of this objective. Mark as completed or acknowledge to silence.`,
+          confirmLabel: 'MARK AS COMPLETED',
+          cancelLabel: 'ACKNOWLEDGE',
+          tone: 'danger',
+          onConfirm: async () => {
+            try {
+              await axios.put(`${API_URL}/todos/${todo.id}`, { ...todo, completed: true });
+              await loadTodos();
+              alertedTodoIds.current.add(id); // completed → silence permanently
+            } catch (err) {
+              console.error('[TODO] Failed to complete task:', err);
+              setDialogState({
+                open: true,
+                title: 'COMMAND FAILURE',
+                message: 'Could not mark the task as completed. Please retry.',
+                confirmLabel: 'Retry',
+                tone: 'danger',
+              });
+            }
+          },
+          onDismiss: () => {
+            // User dismissed (ACKNOWLEDGE) without completing → snooze this session only.
+            dismissedTodoIds.current.add(id);
+          },
+        });
+        alertedTodoIds.current.add(id);
+      }
     };
 
     const interval = setInterval(checkAlerts, 20000); // Check every 20s
+    checkAlerts(); // run once on mount
     return () => clearInterval(interval);
   }, [todos]);
+
+  /* To-do-style cadence for due-date alerts: recompute on the same 20s timer so
+     a stage entering its deadline window (or a midnight rollover) pops without
+     needing a data edit first. */
+  const [alertClockTick, setAlertClockTick] = useState(0);
+  useEffect(() => {
+    const interval = setInterval(() => setAlertClockTick((tick) => tick + 1), 20000);
+    return () => clearInterval(interval);
+  }, []);
 
   useEffect(() => () => {
     if (alertSnoozeTimerRef.current) window.clearTimeout(alertSnoozeTimerRef.current);
@@ -947,7 +1024,6 @@ export default function App() {
     const nextAcknowledged = Object.fromEntries(Object.entries(acknowledgedAlertExpiries).filter(([, until]) => until > now));
     if (Object.keys(nextAcknowledged).length !== Object.keys(acknowledgedAlertExpiries).length) {
       setAcknowledgedAlertExpiries(nextAcknowledged);
-      localStorage.setItem('traceability-acknowledged-alerts', JSON.stringify(nextAcknowledged));
     }
 
     const nextSnoozes = Object.fromEntries(Object.entries(alertSnoozes).filter(([, until]) => (until as number) > now));
@@ -1218,7 +1294,7 @@ export default function App() {
       });
     });
     return alerts.sort((a, b) => a.daysLeft - b.daysLeft);
-  }, [projects]);
+  }, [projects, alertClockTick]);
 
   const visibleDueAlerts = useMemo(() => {
     const now = Date.now();
@@ -1322,6 +1398,7 @@ export default function App() {
 
   const startCellEdit = (project: Project, key: string, scope: 'project' | 'stage', location: 'table' | 'sidebar' = 'table') => {
     cancelPendingRowSelection();
+    setShowCellCustomerSuggestions(false);
     setEditingCell({ projectId: project.id || 0, key, scope, location });
     const currentValue = getEditableCellValue(project, key);
     setEditingCellValue(isDateFieldKey(key) ? toDateInputValue(currentValue) : currentValue);
@@ -1396,6 +1473,21 @@ export default function App() {
         const totalQty = Number(payload.qty) || 0;
         const shippedQty = nextValue === '' ? 0 : Number(nextValue) || 0;
         payload.stages['Dispatch_Remaining Qty'] = String(Math.max(0, totalQty - shippedQty));
+      }
+      // Auto-status: filling an empty Start date starts the stage, filling an
+      // empty Done date completes it. Only empty -> filled transitions act,
+      // and explicit states (N/A, On Hold, Done) are never overwritten.
+      const autoStage = STAGE_STRUCTURE.find(
+        (s) => editingCell.key === `${s.name}_Start date` || editingCell.key === `${s.name}_Done date`,
+      );
+      if (autoStage && nextValue && !String(project.stages[editingCell.key] || '').trim()) {
+        const statusKey = `${autoStage.name}_status`;
+        const currentStatus = String(project.stages[statusKey] || '').trim().toLowerCase();
+        if (currentStatus === '' || currentStatus === 'pending') {
+          payload.stages[statusKey] = editingCell.key.endsWith('_Start date') ? 'Running' : 'Done';
+        } else if (currentStatus === 'running' && editingCell.key.endsWith('_Done date')) {
+          payload.stages[statusKey] = 'Done';
+        }
       }
     }
 
@@ -1498,9 +1590,9 @@ export default function App() {
                 if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void commitCellEdit(); }
                 if (e.key === 'Escape') cancelCellEdit();
               }}
-              rows={isSidebar ? 4 : 2}
+              rows={isSidebar ? 4 : 3}
               maxLength={maxLength}
-              className={isSidebar ? "sidebar-textarea" : "ctrl-input !h-auto py-1"}
+              className={isSidebar ? "sidebar-textarea" : "ctrl-input !h-auto py-1 resize-y min-h-[64px] select-text"}
               placeholder="Enter remarks..."
             />
             {maxLength && (
@@ -1525,7 +1617,9 @@ export default function App() {
                 autoFocus
                 value={editingCellValue}
                 onChange={(e) => {
-                  setEditingCellValue(isQtyField ? e.target.value.replace(/[^\d.]/g, '') : e.target.value);
+                  const val = isQtyField ? e.target.value.replace(/[^\d.]/g, '') : e.target.value;
+                  setEditingCellValue(val);
+                  if (key === 'customer') setShowCellCustomerSuggestions(val.trim().length > 0);
                   if (!isSidebar && inputType === 'date' && e.target.value) {
                     void commitCellEdit(e.target.value);
                   }
@@ -1542,6 +1636,40 @@ export default function App() {
                 onClick={(e) => (e.target as any).showPicker?.()}
                 className={isSidebar ? "sidebar-input" : "ctrl-input !h-[30px] font-bold text-slate-900 border-2 border-emerald-500 shadow-md bg-white text-center w-full"}
               />
+              {key === 'customer' && showCellCustomerSuggestions && (cellCustomerSuggestions.length > 0 || editingCellValue.trim().length > 0) && (
+                <div className="absolute left-0 right-0 top-full mt-1 z-[1200] max-h-48 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl py-1">
+                  {cellCustomerSuggestions.map((name) => (
+                    <button
+                      key={name}
+                      type="button"
+                      onMouseDown={(e) => {
+                        // preventDefault keeps focus (and thus no blur-commit)
+                        // so only this selection saves - same logic as the form.
+                        e.preventDefault();
+                        setShowCellCustomerSuggestions(false);
+                        void commitCellEdit(name);
+                      }}
+                      className="w-full px-3 py-2 text-left text-xs font-bold text-slate-700 hover:bg-sky-50 hover:text-sky-700 transition-colors border-b border-slate-100 last:border-none flex items-center justify-between cursor-pointer"
+                    >
+                      <span>{name}</span>
+                      <Building2 className="h-3 w-3 text-slate-400" />
+                    </button>
+                  ))}
+                  {editingCellValue.trim().length > 0 && !cellCustomerSuggestions.some((n) => n.toLowerCase() === editingCellValue.trim().toLowerCase()) && (
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setShowCellCustomerSuggestions(false);
+                        void commitCellEdit(editingCellValue.trim());
+                      }}
+                      className="w-full px-3 py-2 text-left text-xs font-black text-emerald-700 hover:bg-emerald-50 transition-colors flex items-center gap-2 cursor-pointer"
+                    >
+                      <Plus className="h-3 w-3" /> Add &ldquo;{editingCellValue.trim()}&rdquo; as new
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
             {isQtyField && (
               <div className="flex justify-end px-1">
@@ -1582,7 +1710,7 @@ export default function App() {
           if (e.detail > 1) e.preventDefault(); // Prevent text selection on double click
         }}
         onDoubleClick={(event) => {
-          if (key === 'Dispatch_Remaining Qty') return;
+          if (key === 'Dispatch_Remaining Qty' || key === 'sr_no') return;
           event.preventDefault();
           event.stopPropagation();
           cancelPendingRowSelection();
@@ -1903,7 +2031,16 @@ const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
   };
 
   const addTodo = async () => {
-    if (!newTodoTask.trim()) return;
+    if (!newTodoTask.trim()) {
+      setDialogState({
+        open: true,
+        title: 'COMMAND FAILURE',
+        message: 'Task name is required. Enter a name before adding the mission.',
+        confirmLabel: 'Understood',
+        tone: 'danger',
+      });
+      return;
+    }
 
     try {
       if (editingTodoId) {
@@ -1913,16 +2050,25 @@ const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
           category: newTodoCategory,
           due_date: newTodoDueDate,
           due_time: newTodoDueTime,
-          completed: false
+          completed: editingTodoCompleted
         });
         setEditingTodoId(null);
+        setEditingTodoCompleted(false);
       } else {
+        console.log('[TODO CREATE] sending:', {
+          task: newTodoTask,
+          priority: newTodoPriority,
+          category: newTodoCategory,
+          due_date: newTodoDueDate,
+          due_time: newTodoDueTime,
+        });
         await axios.post(`${API_URL}/todos`, {
           task: newTodoTask,
           priority: newTodoPriority,
           category: newTodoCategory,
           due_date: newTodoDueDate,
-          due_time: newTodoDueTime
+          due_time: newTodoDueTime,
+          completed: false
         });
       }
 
@@ -1953,7 +2099,11 @@ const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
   };
 
   const startEditTodo = (todo: Todo) => {
+    // Editing resets alert/dismiss state so the new due date/time can re-alert.
+    alertedTodoIds.current.delete(todo.id);
+    dismissedTodoIds.current.delete(todo.id);
     setEditingTodoId(todo.id);
+    setEditingTodoCompleted(todo.completed);
     setNewTodoTask(todo.task);
     setNewTodoPriority(todo.priority);
     setNewTodoCategory(todo.category);
@@ -1970,6 +2120,7 @@ const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
       loadTodos();
     } catch (err) {
       console.error('Toggle todo failed:', err);
+      setDialogState(createAlertDialog('Update Failed', 'Could not update this task. Please try again.'));
     }
   };
 
@@ -1979,6 +2130,7 @@ const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
       loadTodos();
     } catch (err) {
       console.error('Delete todo failed:', err);
+      setDialogState(createAlertDialog('Delete Failed', 'Could not delete this task. Please try again.'));
     }
   };
 
@@ -1992,8 +2144,13 @@ const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
       cancelLabel: 'Cancel',
       tone: 'danger',
       onConfirm: async () => {
-        await axios.delete(`${API_URL}/projects/${id}`);
-        await loadData();
+        try {
+          await axios.delete(`${API_URL}/projects/${id}`);
+          await loadData();
+        } catch (err) {
+          console.error(err);
+          setDialogState(createAlertDialog('Delete Failed', 'Could not delete this project record.'));
+        }
       },
     });
   };
@@ -2007,9 +2164,14 @@ const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
       cancelLabel: 'Cancel',
       tone: 'danger',
       onConfirm: async () => {
-        await axios.delete(`${API_URL}/projects-clear`);
-        setSelectedProject(null);
-        await loadData();
+        try {
+          await axios.delete(`${API_URL}/projects-clear`);
+          setSelectedProject(null);
+          await loadData();
+        } catch (err) {
+          console.error(err);
+          setDialogState(createAlertDialog('Wipe Failed', 'Could not wipe the project records.'));
+        }
       },
     });
   };
@@ -2091,7 +2253,6 @@ const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
       keys.forEach((key) => {
         next[key] = acknowledgedUntil;
       });
-      localStorage.setItem('traceability-acknowledged-alerts', JSON.stringify(next));
       return next;
     });
     setIsDueAlertOpen(false);
@@ -2268,8 +2429,22 @@ const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search..."
-              className="search-input"
+              className={`search-input ${query ? '!pr-7' : ''}`}
             />
+            {query && (
+              <button
+                type="button"
+                title="CLEAR SEARCH"
+                onClick={() => setQuery('')}
+                /* absolute! is required: the unlayered `.custom-titlebar button`
+                   rule forces position:relative on every titlebar button and
+                   would otherwise beat the layered .absolute utility, dropping
+                   the X out of the input in WebView2's flow layout. */
+                className="absolute! right-2 top-1/2 -translate-y-1/2 flex h-4 w-4 items-center justify-center rounded text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
           </div>
 
           {/* ── Filters group — flex, auto-size, equal share ── */}
@@ -2416,20 +2591,20 @@ const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
               <table className="min-w-full border-separate border-spacing-0">
               <thead className="text-center">
                 <tr className="table-header-row">
-                  <th rowSpan={2} className="sticky top-0 left-0 z-30 h-[68px] min-w-[56px] w-[56px] border-b border-r border-slate-600 px-2 py-0 align-middle" style={{background:'linear-gradient(180deg,#111c30 0%,#0d1826 100%)'}}>SR No</th>
-                  <th rowSpan={2} className="sticky top-0 left-[56px] z-30 h-[68px] min-w-[210px] border-b border-r border-slate-600 px-4 py-0 align-middle" style={{background:'linear-gradient(180deg,#111c30 0%,#0d1826 100%)'}}>Project Name</th>
-                  <th rowSpan={2} className="sticky top-0 left-[266px] z-30 h-[68px] min-w-[170px] border-b border-r border-slate-600 px-4 py-0 align-middle" style={{background:'linear-gradient(180deg,#111c30 0%,#0d1826 100%)'}}>Customer</th>
-                  <th rowSpan={2} className="sticky top-0 left-[436px] z-30 h-[68px] min-w-[82px] border-b border-r border-slate-600 px-4 py-0 align-middle" style={{background:'linear-gradient(180deg,#111c30 0%,#0d1826 100%)'}}>Qty</th>
-                  <th rowSpan={2} className="sticky top-0 z-20 h-[68px] min-w-[108px] border-b border-r border-slate-600 px-4 py-0 align-middle" style={{background:'linear-gradient(180deg,#111c30 0%,#0d1826 100%)'}}>Priority</th>
-                  <th rowSpan={2} className="sticky top-0 z-20 h-[68px] min-w-[200px] border-b border-r border-slate-600 px-4 py-0 align-middle" style={{background:'linear-gradient(180deg,#111c30 0%,#0d1826 100%)'}}>Remarks</th>
-                  <th rowSpan={2} className="sticky top-0 z-20 h-[68px] min-w-[112px] border-b border-r border-slate-600 px-4 py-0 align-middle" style={{background:'linear-gradient(180deg,#111c30 0%,#0d1826 100%)'}}>Data Received</th>
-                  <th rowSpan={2} className="sticky top-0 z-20 h-[68px] min-w-[112px] border-b border-r border-slate-600 stage-separator-header px-4 py-0 align-middle" style={{background:'linear-gradient(180deg,#111c30 0%,#0d1826 100%)'}}>Data Shared</th>
+                  <th rowSpan={2} className="sticky top-0 left-0 z-30 h-[52px] min-w-[56px] w-[56px] border-b border-r border-slate-600 px-3 py-1 align-middle" style={{background:'linear-gradient(180deg,#111c30 0%,#0d1826 100%)'}}>SR No</th>
+                  <th rowSpan={2} className="sticky top-0 left-[56px] z-30 h-[52px] min-w-[210px] border-b border-r border-slate-600 px-3 py-1 align-middle" style={{background:'linear-gradient(180deg,#111c30 0%,#0d1826 100%)'}}>Project Name</th>
+                  <th rowSpan={2} className="sticky top-0 left-[266px] z-30 h-[52px] min-w-[170px] border-b border-r border-slate-600 px-3 py-1 align-middle" style={{background:'linear-gradient(180deg,#111c30 0%,#0d1826 100%)'}}>Customer</th>
+                  <th rowSpan={2} className="sticky top-0 left-[436px] z-30 h-[52px] min-w-[82px] border-b border-r border-slate-600 px-3 py-1 align-middle" style={{background:'linear-gradient(180deg,#111c30 0%,#0d1826 100%)'}}>Qty</th>
+                  <th rowSpan={2} className="sticky top-0 z-20 h-[52px] min-w-[108px] border-b border-r border-slate-600 px-3 py-1 align-middle" style={{background:'linear-gradient(180deg,#111c30 0%,#0d1826 100%)'}}>Priority</th>
+                  <th rowSpan={2} className="sticky top-0 z-20 h-[52px] min-w-[200px] border-b border-r border-slate-600 px-3 py-1 align-middle" style={{background:'linear-gradient(180deg,#111c30 0%,#0d1826 100%)'}}>Remarks</th>
+                  <th rowSpan={2} className="sticky top-0 z-20 h-[52px] min-w-[112px] border-b border-r border-slate-600 px-3 py-1 align-middle" style={{background:'linear-gradient(180deg,#111c30 0%,#0d1826 100%)'}}>Data Received</th>
+                  <th rowSpan={2} className="sticky top-0 z-20 h-[52px] min-w-[112px] border-b border-r border-slate-600 stage-separator-header px-3 py-1 align-middle" style={{background:'linear-gradient(180deg,#111c30 0%,#0d1826 100%)'}}>Data Shared</th>
                   {STAGE_STRUCTURE.map((stage) => (
-                    <th key={stage.name} colSpan={stage.sub.length} className="table-stage-header sticky top-0 z-20 h-8 border-b border-r border-slate-600 stage-separator-header px-4 py-0 align-middle" style={{background:'linear-gradient(180deg,#0d1e2e 0%,#0c1826 100%)', minWidth: `${stage.sub.length * 110}px`}}>
+                    <th key={stage.name} colSpan={stage.sub.length} className="table-stage-header sticky top-0 z-20 h-8 border-b border-r border-slate-600 stage-separator-header px-3 py-1 align-middle" style={{background:'linear-gradient(180deg,#0d1e2e 0%,#0c1826 100%)', minWidth: `${stage.sub.length * 110}px`}}>
                       {stage.name}
                     </th>
                   ))}
-                  <th rowSpan={2} className="sticky top-0 z-20 h-[68px] min-w-[84px] border-b border-slate-600 px-4 py-0 align-middle" style={{background:'linear-gradient(180deg,#111c30 0%,#0d1826 100%)'}}>Actions</th>
+                  <th rowSpan={2} className="sticky top-0 z-20 h-[52px] min-w-[84px] border-b border-slate-600 px-3 py-1 align-middle" style={{background:'linear-gradient(180deg,#111c30 0%,#0d1826 100%)'}}>Actions</th>
                 </tr>
                 <tr className="table-header-row">
                    {STAGE_STRUCTURE.flatMap((stage) =>
@@ -2438,7 +2613,7 @@ const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
                       return (
                         <th
                           key={`${stage.name}-${sub}`}
-                          className={`sticky top-8 z-20 h-9 min-w-[110px] border-b border-r border-slate-600/70 px-3 py-0 align-middle text-[8px] text-slate-400 ${
+                          className={`sticky top-8 z-20 h-8 min-w-[110px] border-b border-r border-slate-600/70 px-2.5 py-0.5 align-middle text-[8px] text-slate-400 ${
                             isLast ? 'stage-separator-header' : ''
                           }`}
                           style={{background:'linear-gradient(180deg,#0d1826 0%,#0b1520 100%)'}}
@@ -2450,13 +2625,13 @@ const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
                   )}
                 </tr>
               </thead>
-              <tbody className="text-sm text-slate-700">
+              <tbody className="text-xs text-slate-600">
                 {Object.entries(groupedProjects).map(([group, items]) => (
                   <React.Fragment key={group}>
                     {groupBy !== 'None' && (
                       <tr className="group-row sticky top-[68px] z-[25]">
                         <td colSpan={9 + stageColumns.length} className="p-0">
-                          <div className="sticky left-0 flex items-center gap-3 px-4 py-2 w-fit bg-white/95 backdrop-blur-md">
+                          <div className="sticky left-0 flex items-center gap-3 px-3 py-1.5 w-fit bg-white/95 backdrop-blur-md">
                             <div className="flex h-8 items-center gap-3 rounded-lg bg-slate-900/10 px-3 py-1.5 ring-1 ring-slate-900/5">
                               <span className="text-[9px] font-black uppercase tracking-[0.2em] text-slate-500 whitespace-nowrap">
                                 {groupBy === 'Phase' ? 'Current Department' : groupBy.toUpperCase()}
@@ -2525,7 +2700,7 @@ const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
                         renderInlineEditor={renderInlineEditor}
                         getEditableCellValue={getEditableCellValue}
                         onStageCellEdit={handleStageTableCellEdit}
-                        onOpenAnalytics={(proj) => setAnalyticsProject(proj)}
+                        onOpenAnalytics={(proj) => setAnalyticsProjectId(proj.id ?? null)}
                         onOpenCustomerDetails={openCustomerModalFor}
                       />
                     ))}
@@ -2534,9 +2709,9 @@ const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
                 {filteredProjects.length === 0 && (
                   <tr>
                     <td colSpan={9 + stageColumns.length} className="empty-state">
-                      <ClipboardList className="mx-auto h-10 w-10 text-slate-300" />
-                      <h3 className="mt-3 text-lg font-bold text-slate-700">No matching projects</h3>
-                      <p className="mt-1 text-sm text-slate-400">Try another filter or import your PMS workbook.</p>
+                      <ClipboardList className="mx-auto h-8 w-8 text-slate-300" />
+                      <h3 className="mt-2.5 text-base font-bold text-slate-700">No matching projects</h3>
+                      <p className="mt-1 text-[10px] text-slate-400">Try another filter or import your PMS workbook.</p>
                     </td>
                   </tr>
                 )}
@@ -2752,7 +2927,7 @@ const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
 
         {/* Pagination Controls Footer */}
         {filteredProjects.length > 0 && (
-          <div className="relative z-30 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-slate-200 bg-white/90 px-6 py-1.5 backdrop-blur-md shrink-0">
+          <div className="sheet-pager relative z-30 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-slate-200 bg-white/90 px-4 py-1 backdrop-blur-md shrink-0">
             {/* Left: Info */}
             <div className="text-[10px] text-slate-500 font-semibold uppercase tracking-wider">
               Showing <span className="font-extrabold text-slate-800">{pageSize === -1 ? 1 : (currentPage - 1) * pageSize + 1}</span> to{' '}
@@ -2769,7 +2944,7 @@ const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
                   type="button"
                   disabled={currentPage === 1}
                   onClick={() => setCurrentPage(1)}
-                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition-all hover:bg-slate-50 hover:text-slate-800 disabled:opacity-40 disabled:hover:bg-white disabled:hover:text-slate-500"
+                  className="flex h-6 w-6 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition-all hover:bg-slate-50 hover:text-slate-800 disabled:opacity-40 disabled:hover:bg-white disabled:hover:text-slate-500"
                   title="First Page"
                 >
                   <ChevronsLeft className="h-3.5 w-3.5" />
@@ -2778,7 +2953,7 @@ const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
                   type="button"
                   disabled={currentPage === 1}
                   onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition-all hover:bg-slate-50 hover:text-slate-800 disabled:opacity-40 disabled:hover:bg-white disabled:hover:text-slate-500"
+                  className="flex h-6 w-6 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition-all hover:bg-slate-50 hover:text-slate-800 disabled:opacity-40 disabled:hover:bg-white disabled:hover:text-slate-500"
                   title="Previous Page"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
@@ -2793,7 +2968,7 @@ const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
                   type="button"
                   disabled={currentPage >= Math.ceil(filteredProjects.length / pageSize)}
                   onClick={() => setCurrentPage(p => Math.min(Math.ceil(filteredProjects.length / pageSize), p + 1))}
-                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition-all hover:bg-slate-50 hover:text-slate-800 disabled:opacity-40 disabled:hover:bg-white disabled:hover:text-slate-500"
+                  className="flex h-6 w-6 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition-all hover:bg-slate-50 hover:text-slate-800 disabled:opacity-40 disabled:hover:bg-white disabled:hover:text-slate-500"
                   title="Next Page"
                 >
                   <ChevronRight className="h-3.5 w-3.5" />
@@ -2802,7 +2977,7 @@ const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
                   type="button"
                   disabled={currentPage >= Math.ceil(filteredProjects.length / pageSize)}
                   onClick={() => setCurrentPage(Math.ceil(filteredProjects.length / pageSize))}
-                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition-all hover:bg-slate-50 hover:text-slate-800 disabled:opacity-40 disabled:hover:bg-white disabled:hover:text-slate-500"
+                  className="flex h-6 w-6 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition-all hover:bg-slate-50 hover:text-slate-800 disabled:opacity-40 disabled:hover:bg-white disabled:hover:text-slate-500"
                   title="Last Page"
                 >
                   <ChevronsRight className="h-3.5 w-3.5" />
@@ -2817,7 +2992,7 @@ const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
                 <button
                   type="button"
                   onClick={() => setIsPageSizeDropdownOpen(p => !p)}
-                  className="flex h-7.5 min-w-[72px] items-center justify-between gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-[11px] font-extrabold text-slate-800 shadow-sm hover:border-indigo-400 hover:bg-indigo-50/30 transition-all cursor-pointer"
+                  className="flex h-6.5 min-w-[60px] items-center justify-between gap-1.5 rounded-lg border border-slate-300 bg-white px-2 text-[10px] font-extrabold text-slate-800 shadow-sm hover:border-indigo-400 hover:bg-indigo-50/30 transition-all cursor-pointer"
                 >
                   <span>{pageSize === -1 ? 'All' : pageSize}</span>
                   <ChevronDown className={`h-3.5 w-3.5 text-slate-500 transition-transform duration-200 ${isPageSizeDropdownOpen ? 'rotate-180 text-indigo-600' : ''}`} />
@@ -2830,10 +3005,10 @@ const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
                       animate={{ opacity: 1, scale: 1, y: 0 }}
                       exit={{ opacity: 0, scale: 0.95, y: 4 }}
                       transition={{ duration: 0.1, ease: 'easeOut' }}
-                      className="absolute right-0 bottom-full mb-2 w-32 rounded-xl border border-slate-200 bg-white p-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.22)] z-[99999] ring-1 ring-slate-900/10 pointer-events-auto will-change-transform"
+                      className="absolute right-0 bottom-full mb-1 w-28 rounded-xl border border-slate-200 bg-white p-1 shadow-[0_12px_36px_rgba(0,0,0,0.22)] z-[99999] ring-1 ring-slate-900/10 pointer-events-auto will-change-transform"
                       style={{ backgroundColor: '#ffffff', opacity: 1 }}
                     >
-                      <div className="px-2 py-1 text-[9px] font-black uppercase tracking-wider text-slate-400 border-b border-slate-100 mb-1">
+                      <div className="px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-slate-400 border-b border-slate-100 mb-0.5">
                         Rows Per Page
                       </div>
                       {([25, 50, 100, 250, -1] as const).map((size) => (
@@ -2845,14 +3020,14 @@ const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
                             setCurrentPage(1);
                             setIsPageSizeDropdownOpen(false);
                           }}
-                          className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                          className={`flex w-full items-center justify-between rounded-lg px-2 py-1 text-[10px] font-bold transition-all cursor-pointer ${
                             pageSize === size
                               ? 'bg-indigo-50 text-indigo-700 font-black'
                               : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
                           }`}
                         >
                           <span>{size === -1 ? 'All' : size}</span>
-                          {pageSize === size && <Check className="h-3.5 w-3.5 text-indigo-600 stroke-[2.5]" />}
+                          {pageSize === size && <Check className="h-3 w-3 text-indigo-600 stroke-[2.5]" />}
                         </button>
                       ))}
                     </motion.div>
@@ -3725,7 +3900,9 @@ const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
                             {todo.completed && <Check className="h-4 w-4" />}
                           </button>
                           <div className="min-w-0 flex-1">
-                            <p className={`text-sm font-semibold truncate ${todo.completed ? 'text-slate-500 line-through' : 'text-slate-900'}`}>{todo.task.toUpperCase()}</p>
+                            <p className={`text-sm font-semibold truncate ${todo.completed ? 'text-slate-500 line-through' : 'text-slate-900'}`}>
+                              {todo.task || 'Untitled Task'}
+                            </p>
                             <div className="mt-1.5 flex items-center gap-3">
                               <span className={`text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-lg ${todo.priority === 'High' ? 'bg-rose-50 text-rose-600' :
                                   todo.priority === 'Medium' ? 'bg-amber-50 text-amber-600' : 'bg-slate-50 text-slate-500'
@@ -3733,11 +3910,13 @@ const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
                                 {todo.priority}
                               </span>
                               <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400 bg-white border border-slate-100 px-2 py-0.5 rounded-lg">{todo.category}</span>
-                              {todo.due_date && (
+                              {todo.due_date && todo.due_date.trim() !== '' && (
                                 <span className="flex items-center gap-1 text-[9px] font-bold text-indigo-500 bg-indigo-50/50 px-2 py-0.5 rounded-lg">
                                   <Calendar className="h-2.5 w-2.5" />
-                                  {new Date(todo.due_date).toLocaleDateString()}
-                                  {todo.due_time && ` @ ${todo.due_time}`}
+                                  {(() => {
+                                    try { return new Date(todo.due_date).toLocaleDateString(); } catch { return todo.due_date; }
+                                  })()}
+                                  {todo.due_time && todo.due_time.trim() !== '' && ` @ ${todo.due_time}`}
                                 </span>
                               )}
                               {todo.due_time && !todo.completed && (
@@ -4159,67 +4338,113 @@ const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.15, ease: 'easeOut' }}
-            className="dialog-backdrop fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-md"
+            className="dialog-backdrop fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-md"
             onClick={() => setIsDeveloperModalOpen(false)}
           >
+            {/* Luxury gradient ring */}
             <motion.div
               initial={{ scale: 0.94, opacity: 0, y: 12 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={{ scale: 0.94, opacity: 0, y: 8 }}
               transition={{ duration: 0.15, ease: 'easeOut' }}
               onClick={(e) => e.stopPropagation()}
-              className="dialog-panel relative w-full max-w-sm overflow-hidden rounded-3xl border border-white/15 bg-slate-900/95 p-5 shadow-2xl text-white will-change-transform"
+              className="relative w-full max-w-lg rounded-[26px] bg-gradient-to-br from-emerald-400/50 via-white/15 to-amber-200/30 p-px shadow-[0_40px_120px_rgba(0,0,0,0.6)] will-change-transform"
             >
-              <button
-                title="Close"
-                onClick={() => setIsDeveloperModalOpen(false)}
-                className="absolute right-4 top-4 rounded-xl border border-white/10 bg-white/5 p-1.5 text-slate-400 hover:bg-white/10 hover:text-white transition-all cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <div className="dialog-panel relative overflow-hidden rounded-[25px] bg-slate-950/95 px-6 py-5 text-white">
+                {/* Ambient glows */}
+                <div className="pointer-events-none absolute -top-28 left-1/2 h-56 w-80 -translate-x-1/2 rounded-full bg-emerald-500/20 blur-3xl" />
+                <div className="pointer-events-none absolute -bottom-32 -right-20 h-56 w-56 rounded-full bg-amber-400/10 blur-3xl" />
 
-              <div className="flex flex-col items-center text-center space-y-4">
-                {/* App Emblem - Borderless (Requirement 7) */}
-                <div className="flex h-16 w-16 items-center justify-center p-1">
-                  <img src={appLogo} alt="App Logo" className="h-full w-full object-contain" />
-                </div>
+                <button
+                  title="Close"
+                  onClick={() => setIsDeveloperModalOpen(false)}
+                  className="absolute right-4 top-4 z-10 rounded-xl border border-white/10 bg-white/5 p-1.5 text-slate-400 hover:bg-white/10 hover:text-white transition-all cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
 
-                <div className="space-y-1">
-                  <h2 className="text-2xl font-black tracking-tight text-white">
-                    MEET MISTRY
-                  </h2>
-                  <p className="text-xs font-bold text-emerald-400 uppercase tracking-wider">
-                    Full-Stack Developer
-                  </p>
-                </div>
-
-                <div className="w-full space-y-2.5 pt-1">
-                  <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3.5 text-left space-y-1.5">
-                    <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-slate-400">
-                      <span>Product Suite</span>
-                      <span className="text-emerald-400 font-extrabold">v{appVersion} — Rust Edition</span>
+                <div className="relative flex flex-col items-center text-center">
+                  {/* Emblem with halo */}
+                  <div className="relative">
+                    <div className="absolute inset-0 -m-3 rounded-[28px] bg-emerald-500/25 blur-xl" />
+                    <div className="relative flex h-20 w-20 items-center justify-center rounded-3xl border border-white/15 bg-gradient-to-b from-white/10 to-white/[0.02] p-2">
+                      <img src={appLogo} alt="App Logo" className="h-full w-full object-contain drop-shadow-[0_4px_12px_rgba(16,185,129,0.35)]" />
                     </div>
-                    <p className="text-[11px] leading-relaxed text-slate-300 font-medium">
-                      Designed and engineered with high-throughput Excel synchronization, real-time stage traceability analytics, and desktop-grade workflow controls.
-                    </p>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
-                    {['React 18', 'TypeScript', 'Tailwind CSS', 'Vite', 'Node.js', 'ExcelJS', 'Framer Motion'].map((tech) => (
-                      <span key={tech} className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-0.5 text-[9px] font-extrabold tracking-wider text-slate-300">
+                  <p className="mt-4 text-[9px] font-black uppercase tracking-[0.35em] text-emerald-400/90">Product Suite · Rust Edition</p>
+                  <h2 className="mt-1 text-xl font-black leading-tight tracking-tight text-white">
+                    PROJECT TRACEABILITY SUITE
+                  </h2>
+
+                  <div className="mt-2.5 flex items-center gap-2">
+                    <span className="rounded-full border border-amber-300/30 bg-amber-400/10 px-2.5 py-0.5 text-[9px] font-black tracking-widest text-amber-300">
+                      v{appVersion}
+                    </span>
+                    <span className="rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-0.5 text-[9px] font-black tracking-widest text-emerald-300">
+                      NATIVE RUST PORT
+                    </span>
+                  </div>
+
+                  <p className="mt-2.5 text-[10px] leading-relaxed font-medium text-slate-400">
+                    Re-engineered from the ground up — a memory-safe Rust &amp; Tauri desktop
+                    shell with local-first storage, at native speed.
+                  </p>
+
+                  {/* Tech stack */}
+                  <div className="mt-3 flex flex-wrap items-center justify-center gap-1">
+                    {CREDIT_TECH.map((tech) => (
+                      <span key={tech} className="rounded-lg border border-white/10 bg-white/[0.05] px-2 py-0.5 text-[8.5px] font-extrabold tracking-wider text-slate-300">
                         {tech}
                       </span>
                     ))}
                   </div>
-                </div>
 
-                <button
-                  type="button"
-                  onClick={() => setIsDeveloperModalOpen(false)}
-                  className="w-full h-10 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 text-xs font-black uppercase tracking-widest text-white shadow-lg shadow-emerald-500/20 hover:brightness-110 active:scale-[0.98] transition-all cursor-pointer"
-                >
-                  CLOSE
-                </button>
+                  {/* Divider */}
+                  <div className="mt-4 flex w-full items-center gap-3">
+                    <div className="h-px flex-1 bg-gradient-to-r from-transparent to-white/15" />
+                    <span className="text-[8px] font-black uppercase tracking-[0.3em] text-slate-500">Designed &amp; Engineered By</span>
+                    <div className="h-px flex-1 bg-gradient-to-l from-transparent to-white/15" />
+                  </div>
+
+                  <h3 className="mt-2 text-lg font-black tracking-tight text-white">MEET MISTRY</h3>
+                  <p className="text-[9px] font-bold uppercase tracking-[0.25em] text-emerald-400">Full-Stack Developer</p>
+
+                  {/* Contact links */}
+                  <div className="mt-3.5 w-full space-y-1.5">
+                    {CREDIT_LINKS.map((link) => (
+                      <button
+                        key={link.label}
+                        type="button"
+                        onClick={() => openExternalLink(link.url)}
+                        className="group flex w-full items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-left transition-all cursor-pointer hover:border-emerald-400/40 hover:bg-white/[0.07] hover:shadow-[0_8px_30px_rgba(16,185,129,0.15)] active:scale-[0.99]"
+                      >
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-gradient-to-b from-white/10 to-white/[0.02] text-emerald-300 transition-colors group-hover:border-emerald-400/40 group-hover:text-emerald-200">
+                          <link.icon className="h-3 w-3" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[7px] font-black uppercase tracking-[0.2em] text-slate-500">{link.label}</span>
+                          <span className="block truncate text-[11px] font-bold text-slate-200 group-hover:text-white">{link.value}</span>
+                        </span>
+                        <ChevronRight className="h-3 w-3 shrink-0 text-slate-600 transition-all group-hover:translate-x-0.5 group-hover:text-emerald-300" />
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Footer: copyright + close in one row */}
+                  <div className="mt-4 flex w-full items-center justify-between gap-3">
+                    <p className="text-left text-[8px] font-bold uppercase tracking-[0.18em] text-slate-600">
+                      © 2026 Meet Mistry · Crafted in Rust
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setIsDeveloperModalOpen(false)}
+                      className="shrink-0 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 px-8 h-9 text-[11px] font-black uppercase tracking-widest text-white shadow-lg shadow-emerald-500/25 hover:brightness-110 active:scale-[0.98] transition-all cursor-pointer"
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
               </div>
             </motion.div>
           </motion.div>
@@ -4228,7 +4453,7 @@ const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
       {/* ────── PROJECT ANALYTICS & GANTT CHART MODAL ────── */}
       <ProjectAnalyticsModal
         project={analyticsProject}
-        onClose={() => setAnalyticsProject(null)}
+        onClose={() => setAnalyticsProjectId(null)}
         stageStructure={STAGE_STRUCTURE}
       />
 

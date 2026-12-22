@@ -8,7 +8,12 @@
   ],
   "scripts": {
     "build": "npm run build -w client",
-    "dev": "npm run dev -w client"
+    "dev": "npm run dev -w client",
+    "tauri": "cd ../src-tauri && cargo run",
+    "dev:tauri": "concurrently \"npm run dev\" \"npm run tauri\""
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
   },
   "author": "Meet Mistry",
   "license": "ISC",

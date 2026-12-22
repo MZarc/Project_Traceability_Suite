@@ -11,5 +11,8 @@ export default defineConfig({
   ],
   server: {
     port: 5173,
+    // The Tauri app loads this exact port in dev; fail loudly instead of
+    // silently shifting to 5174 and serving a blank window.
+    strictPort: true,
   }
 })

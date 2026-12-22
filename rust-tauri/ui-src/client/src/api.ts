@@ -38,7 +38,9 @@ const parseBody = (raw: unknown): unknown => {
   return raw ?? {};
 };
 
-const bodyArg = (data: unknown): Record<string, unknown> => ({ input: parseBody(data) });
+// build() is always called as (path, data) — bodyArg must ignore the path or
+// it parses the URL as the body and sends an empty input (the old todo bug).
+const bodyArg = (_path: string, data: unknown): Record<string, unknown> => ({ input: parseBody(data) });
 const idAndBody = (path: string, data: unknown) => ({ id: idFromPath(path), input: parseBody(data) });
 const idOnly = (path: string) => ({ id: idFromPath(path) });
 

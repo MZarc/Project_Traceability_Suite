@@ -34,3 +34,6 @@ Thumbs.db
 
 # TypeScript
 *.tsbuildinfo
+
+# Temporary visual harnesses (gantt previews, screenshot bundles)
+preview-tmp/
